@@ -18,6 +18,7 @@ See `ARCHITECTURE.md` for the pipeline design.
    - Commit often: one logical change per commit, and the build passes at every commit.
    - Conventional prefixes, lowercase, imperative, short: `feat:`, `bug:`, `refactor:`, `doc:`, `test:`, `chore:`.
      Add a body when the *why* isn't obvious.
+   - No `Co-Authored-By` trailers or AI attribution in commits or PRs.
    - PR descriptions have four sections: **Summary** (what and why), **Changes** (grouped by area),
      **Testing** (what was built or run, and what still needs a device), and **Next**.
 5. **Secrets.** Never commit keys. Any secret config goes in a git-ignored `Secrets.swift`.
