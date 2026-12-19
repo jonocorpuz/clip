@@ -13,9 +13,14 @@ See `ARCHITECTURE.md` for the pipeline design.
 2. **Thin, verified slices.** Build one working end-to-end path before widening. Build the project
    (`xcodebuild` or the Xcode MCP tools) before calling anything done.
 3. **Read before you write.** Another agent or the developer may have changed a file; re-read it first.
-4. **Commits.** Commit per small implementation. Conventional prefixes, lowercase, short:
-   `feat:`, `bug:`, `refactor:`, `doc:`, `test:`, `chore:`. Larger work goes on a branch named
-   `feature/<name>` or `bug/<name>`, merged by PR.
+4. **Git (this is a portfolio project, so history is part of the product).**
+   - Never commit to `main` directly. Work on `feature/<name>`, `bug/<name>` or `refactor/<name>`, and merge by PR.
+   - Commit often: one logical change per commit, and the build passes at every commit.
+   - Conventional prefixes, lowercase, imperative, short: `feat:`, `bug:`, `refactor:`, `doc:`, `test:`, `chore:`.
+     Add a body when the *why* isn't obvious.
+   - No `Co-Authored-By` trailers or AI attribution in commits or PRs.
+   - PR descriptions have four sections: **Summary** (what and why), **Changes** (grouped by area),
+     **Testing** (what was built or run, and what still needs a device), and **Next**.
 5. **Secrets.** Never commit keys. Any secret config goes in a git-ignored `Secrets.swift`.
 6. `Guage/` is a reference project for code style only. It is git-ignored; never edit it or build it.
 
