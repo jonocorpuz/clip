@@ -149,18 +149,61 @@ The result is saved as a `CameraSetup` with each swing, so pro comparison can wa
 
 ---
 
-## 6. Data Model
+## 6. Domain Model
 
-```text
-Session        id, date, swings[], captureSettings
-Swing          id, clipURL, impactTime, positions[SwingPosition: TimeInterval],
-               poseTrackURL, handedness, cameraSetup?, captureSettings
-PoseTrack      frames[PoseFrame], normalization (origin, scale, mirrored)
-PoseFrame      time, joints[JointName: (x, y, z?, confidence)]
-CaptureSettings  fps (60/120/240), shutter, iso
+The `Session` is the root of Clip's data: a named trip to the range that owns everything recorded in it.
+Each model is its own type in its own file, and ownership runs one way, from parent to child.
+
+```mermaid
+classDiagram
+    direction LR
+    class Profile {
+        <<planned>>
+        id
+        name
+        handedness
+    }
+    class Session {
+        id
+        name
+        startedAt
+        endedAt
+        settings: CaptureSettings
+        swings: [Swing]
+    }
+    class Swing {
+        id
+        clipFileName
+        recordedAt
+        club: Club?
+        impactTime
+        positions: [SwingPosition: time]
+        poseFileName
+    }
+    class PoseFrame {
+        time
+        joints: [BodyJoint: PoseJoint]
+    }
+    Profile "1" --> "*" Session : owns (planned)
+    Session "1" *-- "*" Swing
+    Swing "1" --> "1" PoseTrack : saved beside clip
+    PoseTrack "1" *-- "*" PoseFrame
+    Swing --> Club
+    Swing --> SwingPosition
 ```
 
-Swings live in the app's own storage (Documents/Sessions/…), not the Photos library. They are shown in an in-app gallery.
+| Folder | Models |
+| :--- | :--- |
+| `Models/Session/` | `Session`, `Swing`, `Club`, `SwingPosition` |
+| `Models/Capture/` | `CaptureSettings`, `FrameRate`, `CaptureState`, `ExposureReading`, `CapturedClip` |
+| `Models/Pose/` | `PoseFrame`, `PoseJoint`, `BodyJoint` |
+| `Models/Detection/` | `ImpactEvent`, `DetectedSwing`, `GolferStatus` |
+
+**On disk:** `Documents/Sessions/<session id>/` holds `session.json` plus, for each swing, its clip
+(`swing-<id>.mov`) and its pose track (`swing-<id>-pose.json`). Swings stay in the app, not the Photos library.
+
+**Adding a Profile later:** profiles get their own folder and own their sessions by ID. `Session` doesn't
+change, and existing sessions move under a default profile.
 
 ---
 
@@ -183,7 +226,7 @@ Inspired by a soft, card-based recorder layout:
 ```text
 Clip/
 ├── App/          ClipApp, ContentView
-├── Models/       Session, Swing, SwingPosition, PoseFrame, PoseTrack, CaptureSettings, CameraSetup
+├── Models/       Session/, Capture/, Pose/, Detection/ (one type per file, see section 6)
 ├── Services/
 │   ├── Capture/  CaptureService, RollingRecorder, ExposureController
 │   ├── Pose/     PoseProvider (protocol), VisionPoseProvider, PoseNormalizer

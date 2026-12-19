@@ -43,6 +43,10 @@ Clip/
 ```
 
 - One primary type per file; file named after it. Keep files short (~300 lines max) and split when they grow.
+- **Domain models are first-class and composable.** `Models/` is grouped by domain (`Session/`, `Capture/`,
+  `Pose/`, `Detection/`). Before adding data, decide which model owns it. `Session` is the root: it owns
+  its swings, and each swing owns its club, checkpoints and pose track. Keep ownership one-way, so a future
+  `Profile` can own sessions without reshaping them. See ARCHITECTURE.md §6.
 - Views never talk to AVFoundation/Vision directly. They bind to a store; the store calls services.
 
 ### Documentation
