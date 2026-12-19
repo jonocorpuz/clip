@@ -17,14 +17,6 @@ struct SettingsView: View {
         static let radius: CGFloat = 24
     }
 
-    /// Bridges the picker to the store's async frame-rate change
-    private var frameRate: Binding<FrameRate> {
-        return Binding(
-            get: { store.settings.frameRate },
-            set: { newValue in Task { await store.setFrameRate(newValue) } }
-        )
-    }
-
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -35,12 +27,20 @@ struct SettingsView: View {
                 .padding()
             }
             .background(Color.clipBackground)
-            .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text("Settings")
+                        .font(.system(.headline, design: .rounded, weight: .bold))
+                        .foregroundStyle(Color.clipInk)
+                }
+
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
-                        .tint(Color.clipCoral)
+                        .font(.system(.subheadline, design: .rounded, weight: .bold))
+                        .foregroundStyle(Color.clipCoral)
+                        .buttonStyle(.borderedProminent)
+                        .tint(Color.clipInk)
                 }
             }
         }
@@ -51,12 +51,11 @@ struct SettingsView: View {
     private var frameRateCard: some View {
         card(title: "Frame rate",
              subtitle: "Higher fps = smoother slow-mo but a darker image.") {
-            Picker("Frame rate", selection: frameRate) {
-                ForEach(FrameRate.allCases) { rate in
-                    Text(rate.label).tag(rate)
-                }
+            PillPicker(options: FrameRate.allCases,
+                       selected: store.settings.frameRate,
+                       label: \.label) { rate in
+                Task { await store.setFrameRate(rate) }
             }
-            .pickerStyle(.segmented)
         }
     }
 
