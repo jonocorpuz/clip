@@ -13,8 +13,10 @@ import Foundation
 /// when the tracked golfer's hands tell the same story around it:
 ///
 /// 1. **Top:** shortly before the impact, the hands were up near or above the shoulders
-/// 2. **Impact:** at the moment of the sound, the hands are back down near the hips
-/// 3. **Address:** before the top, the hands were low and still (used for timing; not required)
+/// 2. **Downswing:** the hands came down fast just before the sound. This is what separates a
+///    swing from slowly lowering the club out of a held finish
+/// 3. **Impact:** at the moment of the sound, the hands are back down near the hips
+/// 4. **Address:** before the top, the hands were low and still (used for timing; not required)
 ///
 /// Hand height is measured in torso lengths above the hips, so it doesn't depend on how far
 /// away the camera is.
@@ -36,6 +38,14 @@ nonisolated struct SwingDetector {
 
         /// How long before impact the top may happen, in seconds (slow tempo ... fast tempo)
         static let topWindow: ClosedRange<Double> = 0.1...1.6
+
+        /// Where to look for the downswing, in seconds before ... after the sound
+        static let downswingWindow: ClosedRange<Double> = -0.5...0.1
+
+        /// Slowest hand drop that counts as a downswing, in torso lengths per second
+        ///
+        /// - Note: A real downswing measured ~11; lowering the club from a held finish measured ~1.4
+        static let downswingSpeed: Double = 4.0
 
         /// How close to the sound the hands must be low, in seconds before ... after
         static let impactWindow: ClosedRange<Double> = -0.25...0.3
@@ -120,7 +130,14 @@ nonisolated struct SwingDetector {
             return nil
         }
 
-        // 2. The hands were back down by the sound
+        // 2. The hands came down fast just before the sound
+        let downswing = samples(from: t + DetectorConst.downswingWindow.lowerBound, to: t + DetectorConst.downswingWindow.upperBound)
+        guard fastestDrop(in: downswing) >= DetectorConst.downswingSpeed
+        else {
+            return nil
+        }
+
+        // 3. The hands were back down by the sound
         let strike = samples(from: t + DetectorConst.impactWindow.lowerBound, to: t + DetectorConst.impactWindow.upperBound)
         guard let lowest = strike.min(by: { $0.height < $1.height }),
               lowest.height <= DetectorConst.impactHeight
@@ -128,11 +145,22 @@ nonisolated struct SwingDetector {
             return nil
         }
 
-        // 3. Address: the last moment the hands were low and still before the top
+        // 4. Address: the last moment the hands were low and still before the top
         let setup = samples(from: top.time - DetectorConst.addressLookback, to: top.time)
         let addressTime = lastStillLowTime(in: setup) ?? setup.first?.time ?? top.time
 
         return DetectedSwing(addressTime: addressTime, topTime: top.time, impactTime: t)
+    }
+
+    /// Fastest downward hand speed between consecutive samples, in torso lengths per second
+    private func fastestDrop(in samples: [HandSample]) -> Double {
+        let speeds = zip(samples, samples.dropFirst()).compactMap { previous, current -> Double? in
+            let elapsed = current.time - previous.time
+            guard elapsed > 0 else { return nil }
+            return (previous.height - current.height) / elapsed
+        }
+
+        return speeds.max() ?? 0
     }
 
     /// Latest frame where the hands were low and had barely moved since the previous frame
