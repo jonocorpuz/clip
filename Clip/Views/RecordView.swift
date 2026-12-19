@@ -26,6 +26,10 @@ struct RecordView: View {
         /// Wide enough for the longest club name ("Pitching Wedge"), so the menu doesn't jump as clubs change
         static let clubMenuWidth: CGFloat = 170
         static let menuPadding: CGFloat = 12
+        static let menuVerticalPadding: CGFloat = 8
+
+        /// Corner radius for the ink menu, in step with the minimise button's rounded square
+        static let menuRadius: CGFloat = 12
     }
 
     var body: some View {
@@ -114,7 +118,7 @@ struct RecordView: View {
                 }
             }
         } label: {
-            menuLabel(width: Const.clubMenuWidth) {
+            menuLabel(width: Const.clubMenuWidth, style: .ink) {
                 Label(selected?.name ?? "Select club", systemImage: "figure.golf")
                     .font(.system(.footnote, design: .rounded, weight: .bold))
                     .lineLimit(1)
@@ -123,20 +127,35 @@ struct RecordView: View {
         }
     }
 
-    /// Coral capsule with a trailing chevron, shared by both top menus
+    /// Colour schemes for the top menus
+    private enum MenuStyle {
+        /// White on a coral capsule
+        case coral
+
+        /// Coral on an ink rounded square, matching the minimise button
+        case ink
+    }
+
+    /// A menu label with a trailing chevron, shared by both top menus
     ///
-    /// - Parameter width: Fixed width for the capsule; `nil` hugs the content
-    private func menuLabel<Content: View>(width: CGFloat? = nil, @ViewBuilder _ content: () -> Content) -> some View {
-        HStack(spacing: 6) {
+    /// - Parameter width: Fixed width; `nil` hugs the content
+    private func menuLabel<Content: View>(width: CGFloat? = nil,
+                                          style: MenuStyle = .coral,
+                                          @ViewBuilder _ content: () -> Content) -> some View {
+        let shape = style == .ink
+            ? AnyShape(RoundedRectangle(cornerRadius: Const.menuRadius, style: .continuous))
+            : AnyShape(Capsule())
+
+        return HStack(spacing: 6) {
             content()
             Image(systemName: "chevron.down")
                 .font(.caption2.weight(.bold))
         }
         .frame(width: width.map { $0 - 2 * Const.menuPadding })
-        .foregroundStyle(.white)
+        .foregroundStyle(style == .ink ? Color.clipCoral : .white)
         .padding(.horizontal, Const.menuPadding)
-        .padding(.vertical, 8)
-        .background(Color.clipCoral, in: Capsule())
+        .padding(.vertical, Const.menuVerticalPadding)
+        .background(style == .ink ? Color.clipInk : Color.clipCoral, in: shape)
     }
 
     private var lowLightWarning: some View {
