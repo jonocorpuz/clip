@@ -16,7 +16,7 @@ import UniformTypeIdentifiers
 /// Used to check by eye that pose tracking actually follows the golfer.
 struct SkeletonRenderer {
 
-    private struct RenderConst {
+    fileprivate struct RenderConst {
         static let tileWidth = 240
         static let columns = 6
         static let jointRadius: CGFloat = 3
@@ -41,7 +41,8 @@ struct SkeletonRenderer {
     ///
     /// - Parameters:
     ///   - tiles: Each tile's time, caption, and the pose to draw (if any)
-    func renderSheet(_ tiles: [(time: Double, caption: String, pose: PoseFrame?)], to url: URL) async throws {
+    ///   - columns: Tiles per row
+    func renderSheet(_ tiles: [(time: Double, caption: String, pose: PoseFrame?)], to url: URL, columns: Int = RenderConst.columns) async throws {
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
         generator.requestedTimeToleranceBefore = .zero
@@ -61,10 +62,10 @@ struct SkeletonRenderer {
 
         let tileWidth = RenderConst.tileWidth
         let tileHeight = tileWidth * first.height / first.width
-        let rows = (images.count + RenderConst.columns - 1) / RenderConst.columns
+        let rows = (images.count + columns - 1) / columns
 
         guard let context = CGContext(data: nil,
-                                      width: tileWidth * RenderConst.columns,
+                                      width: tileWidth * columns,
                                       height: tileHeight * rows,
                                       bitsPerComponent: 8,
                                       bytesPerRow: 0,
@@ -76,8 +77,8 @@ struct SkeletonRenderer {
 
         for (index, (image, caption, pose)) in images.enumerated() {
             // CoreGraphics' origin is bottom-left, so rows are laid out from the top down
-            let column = index % RenderConst.columns
-            let row = rows - 1 - index / RenderConst.columns
+            let column = index % columns
+            let row = rows - 1 - index / columns
             let rect = CGRect(x: column * tileWidth, y: row * tileHeight, width: tileWidth, height: tileHeight)
 
             context.draw(image, in: rect)

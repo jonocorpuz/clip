@@ -115,3 +115,37 @@ let tiles = sheetTimes.map { time -> (time: Double, caption: String, pose: PoseF
 let sheetURL = outputURL.appendingPathComponent("\(videoURL.deletingPathExtension().lastPathComponent)-skeleton.png")
 try await SkeletonRenderer(asset: source.asset).renderSheet(tiles, to: sheetURL)
 print("Contact sheet: \(sheetURL.path)")
+
+// MARK: - P1–P10
+
+for (index, swing) in swings.enumerated() {
+    let window = poses.filter { $0.time >= swing.impactTime - 2.5 && $0.time <= swing.impactTime + 1.5 }.compactMap(\.pose)
+    let positions = PositionDetector().positions(in: window, impactTime: swing.impactTime)
+
+    print("Positions, swing \(index + 1):")
+    for position in SwingPosition.allCases {
+        let time = positions[position].map { String(format: "%.3f s", $0) } ?? "not found"
+        print("  \(position.label.padding(toLength: 4, withPad: " ", startingAt: 0)) \(position.title.padding(toLength: 19, withPad: " ", startingAt: 0)) \(time)")
+    }
+
+    let positionTiles = SwingPosition.allCases.compactMap { position -> (time: Double, caption: String, pose: PoseFrame?)? in
+        guard let time = positions[position] else { return nil }
+        let pose = window.min { abs($0.time - time) < abs($1.time - time) }
+        return (time, "\(position.label) \(String(format: "%.2fs", time))", pose)
+    }
+
+    let positionsURL = outputURL.appendingPathComponent("\(videoURL.deletingPathExtension().lastPathComponent)-positions-\(index + 1).png")
+    try await SkeletonRenderer(asset: source.asset).renderSheet(positionTiles, to: positionsURL, columns: 5)
+    print("Position sheet: \(positionsURL.path)")
+}
+
+// MARK: - App analyser check
+
+// Runs the exact per-swing analysis the app performs after saving a clip, and compares it with the above
+for swing in swings {
+    let analysis = try await SwingAnalyzer().analyse(clipURL: videoURL, impactTime: swing.impactTime)
+    let summary = SwingPosition.allCases.map { position in
+        "\(position.label) " + (analysis.positions[position].map { String(format: "%.2f", $0) } ?? "--")
+    }
+    print("SwingAnalyzer: \(analysis.poseFrames.count) pose frames; " + summary.joined(separator: ", "))
+}

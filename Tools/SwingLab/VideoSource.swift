@@ -28,7 +28,7 @@ struct VideoSource {
         }
 
         frameRate = Double(try await track.load(.nominalFrameRate))
-        orientation = Self.orientation(for: try await track.load(.preferredTransform))
+        orientation = SwingAnalyzer.orientation(for: try await track.load(.preferredTransform))
     }
 
     // MARK: - Reading
@@ -69,20 +69,6 @@ struct VideoSource {
 
         while let sample = output.copyNextSampleBuffer() {
             body(sample)
-        }
-    }
-
-    // MARK: - Helpers
-
-    /// Maps a track transform to the rotation Vision needs
-    ///
-    /// - Note: Files the app records store landscape frames with a 90° transform; Camera app videos are often already upright
-    private static func orientation(for transform: CGAffineTransform) -> CGImagePropertyOrientation {
-        switch (transform.a, transform.b, transform.c, transform.d) {
-        case (0, 1, -1, 0): return .right
-        case (0, -1, 1, 0): return .left
-        case (-1, 0, 0, -1): return .down
-        default: return .up
         }
     }
 }

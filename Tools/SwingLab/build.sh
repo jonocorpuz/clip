@@ -13,6 +13,9 @@ xcrun swiftc -swift-version 5 -O \
     $APP/Services/Pose/PoseEstimator.swift \
     $APP/Services/Detection/ImpactListener.swift \
     $APP/Services/Detection/SwingDetector.swift \
+    $APP/Services/Analysis/PositionDetector.swift \
+    $APP/Services/Analysis/SwingAnalyzer.swift \
+    $APP/Models/SwingPosition.swift \
     Tools/SwingLab/*.swift
 
 echo "Built Tools/SwingLab/output/swing-lab"
