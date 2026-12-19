@@ -25,6 +25,7 @@ final class CaptureService: CaptureControlling {
     private(set) var exposure = ExposureReading()
     private(set) var previewSession: AVCaptureSession?
     private(set) var golferStatus = GolferStatus.searching
+    private(set) var lastRecognizedSwing: DetectedSwing?
 
     @ObservationIgnored let detectedClips: AsyncStream<CapturedClip>
 
@@ -124,6 +125,7 @@ final class CaptureService: CaptureControlling {
 
         let newMonitor = SwingMonitor(captureFrameRate: frameRate) { [weak self] swing, latestPoseTime in
             Task { @MainActor [weak self] in
+                self?.lastRecognizedSwing = swing
                 await self?.saveDetectedSwing(swing, latestPoseTime: latestPoseTime)
             }
         } onStatus: { [weak self] status in

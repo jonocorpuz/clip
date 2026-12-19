@@ -27,6 +27,11 @@ protocol CaptureControlling: AnyObject {
     /// Whether a golfer is currently being tracked
     var golferStatus: GolferStatus { get }
 
+    /// The most recent swing the detector confirmed, set the moment it's recognized
+    ///
+    /// - Note: Changes about two seconds before the swing's clip is saved, so the UI can react to the shot itself
+    var lastRecognizedSwing: DetectedSwing? { get }
+
     /// Clips of swings detected automatically, delivered as each one finishes exporting
     ///
     /// - Note: One stream for the lifetime of the service; iterate it once

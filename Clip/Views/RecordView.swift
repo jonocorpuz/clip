@@ -39,8 +39,11 @@ struct RecordView: View {
                 bottomBar
             }
             .padding()
+
+            SwingGlow(trigger: store.capture.lastRecognizedSwing)
         }
         .statusBarHidden()
+        .sensoryFeedback(.success, trigger: store.capture.lastRecognizedSwing)
     }
 
     // MARK: - Top

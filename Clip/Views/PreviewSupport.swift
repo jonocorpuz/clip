@@ -18,6 +18,7 @@ final class MockCapture: CaptureControlling {
     var exposure = ExposureReading(shutter: 1.0 / 2000.0, iso: 400, isLowLight: false)
     var previewSession: AVCaptureSession? { return nil }
     var golferStatus = GolferStatus.found
+    var lastRecognizedSwing: DetectedSwing?
     let detectedClips = AsyncStream<CapturedClip> { $0.finish() }
 
     func requestPermissions() async -> Bool { return true }
