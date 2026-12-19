@@ -40,6 +40,9 @@ Clip/
 ├── Components/   # Small reusable views, ButtonStyles, Color+Extensions
 ├── Services/     # Camera, detection, storage: one responsibility per type
 └── <Feature>/    # A multi-screen flow gets its own folder (e.g. Onboarding/)
+Shared/           # Compiled into both the app and ClipWidgets (colour tokens, Live Activity attributes)
+ClipWidgets/      # Widget extension: the recording Live Activity / Dynamic Island
+ClipTests/        # Swift Testing unit tests and recorded swing fixtures
 ```
 
 - One primary type per file; file named after it. Keep files short (~300 lines max) and split when they grow.
