@@ -37,6 +37,7 @@ final class SessionStore {
 
     let capture: CaptureControlling
     private let library: SessionStoring
+    private let analyzer = SwingAnalyzer()
     private let logger = Logger(subsystem: "Clip", category: "SessionStore")
 
     private struct ClipConst {
@@ -154,13 +155,53 @@ final class SessionStore {
         }
     }
 
-    /// Moves a clip into the library and appends it to the session as a new swing
+    /// Moves a clip into the library, appends it to the session as a new swing, and starts its analysis
     private func add(_ clip: CapturedClip, to sessionID: UUID) throws {
         let swing = try library.importClip(clip, into: sessionID)
 
         guard let index = sessions.firstIndex(where: { $0.id == sessionID }) else { return }
         sessions[index].swings.append(swing)
         persist(sessions[index])
+
+        analyse(swing, in: sessionID)
+    }
+
+    // MARK: - Analysis
+
+    /// Finds P1–P10 for a swing in the background and saves its pose track
+    ///
+    /// - Note: Needs the impact time, so manually kept clips are skipped for now
+    private func analyse(_ swing: Swing, in sessionID: UUID) {
+        guard let impactTime = swing.impactTime else { return }
+
+        let clipURL = library.clipURL(for: swing, in: sessionID)
+
+        Task.detached(priority: .utility) { [analyzer] in
+            do {
+                let analysis = try await analyzer.analyse(clipURL: clipURL, impactTime: impactTime)
+                await self.apply(analysis, to: swing.id, in: sessionID)
+            }
+
+            catch {
+                self.logger.error("Analysing swing failed: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    /// Stores an analysis on its swing, if the swing still exists
+    private func apply(_ analysis: SwingAnalysis, to swingID: UUID, in sessionID: UUID) {
+        guard let sessionIndex = sessions.firstIndex(where: { $0.id == sessionID }),
+              let swingIndex = sessions[sessionIndex].swings.firstIndex(where: { $0.id == swingID })
+        else {
+            return
+        }
+
+        var swing = sessions[sessionIndex].swings[swingIndex]
+        swing.positions = analysis.positions
+        swing.poseFileName = try? library.savePoseTrack(analysis.poseFrames, for: swing, in: sessionID)
+
+        sessions[sessionIndex].swings[swingIndex] = swing
+        persist(sessions[sessionIndex])
     }
 
     /// Changes frame rate, applying it live if the camera is running

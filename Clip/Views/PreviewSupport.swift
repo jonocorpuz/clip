@@ -94,6 +94,10 @@ final class MockLibrary: SessionStoring {
         return URL(fileURLWithPath: "/dev/null")
     }
 
+    func savePoseTrack(_ frames: [PoseFrame], for swing: Swing, in sessionID: UUID) throws -> String {
+        return "mock-pose.json"
+    }
+
     func delete(_ sessionID: UUID) throws {}
 }
 

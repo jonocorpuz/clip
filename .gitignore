@@ -17,3 +17,6 @@ build/
 
 # Reference project (style only, has its own repo)
 Guage/
+
+# Swing Lab analysis output (local videos and renders)
+Tools/SwingLab/output/

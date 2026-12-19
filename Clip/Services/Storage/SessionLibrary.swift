@@ -21,6 +21,7 @@ final class SessionLibrary: SessionStoring {
         static let metadataName = "session.json"
         static let clipPrefix = "swing-"
         static let clipExtension = "mov"
+        static let poseSuffix = "-pose.json"
     }
 
     // MARK: - Properties
@@ -101,6 +102,16 @@ final class SessionLibrary: SessionStoring {
     /// Full URL of a swing's clip inside its session folder
     func clipURL(for swing: Swing, in sessionID: UUID) -> URL {
         return folderURL(for: sessionID).appendingPathComponent(swing.clipFileName)
+    }
+
+    /// Writes the pose track as compact JSON beside the clip, e.g. `swing-<id>-pose.json`
+    func savePoseTrack(_ frames: [PoseFrame], for swing: Swing, in sessionID: UUID) throws -> String {
+        let clipName = (swing.clipFileName as NSString).deletingPathExtension
+        let fileName = clipName + FileConst.poseSuffix
+
+        let data = try JSONEncoder().encode(frames)
+        try data.write(to: folderURL(for: sessionID).appendingPathComponent(fileName), options: .atomic)
+        return fileName
     }
 
     /// Removes the session folder and everything in it

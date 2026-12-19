@@ -20,6 +20,11 @@ nonisolated struct Swing: Identifiable, Codable, Hashable {
     var impactTime: Double?
     var positions: [SwingPosition: Double]
 
+    /// The golfer's tracked pose through the swing, relative to the session folder
+    ///
+    /// - Note: `nil` until the swing has been analysed
+    var poseFileName: String?
+
     init(id: UUID = UUID(),
          clipFileName: String,
          recordedAt: Date,

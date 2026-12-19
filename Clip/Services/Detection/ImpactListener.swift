@@ -11,9 +11,12 @@ import os
 
 /// Listens to the microphone for the sharp "click" of a club striking a ball
 ///
-/// The detector is energy based. Audio is split into short windows, and a window counts as an
-/// impact when it is much louder than the slow-moving background and rises sharply from the
-/// window before it.
+/// Three things separate a strike from range noise:
+/// 1. **Pitch:** the signal is high-passed first. A strike is a bright click, while wind and
+///    handling noise are mostly low rumble, so filtering makes the strike stand out ~100× instead of ~10×
+/// 2. **Background:** each 5 ms window is compared with the *median* of the last half second, so a
+///    brief gust or bump can't inflate the baseline the way an average would
+/// 3. **Onset:** the window must jump sharply from the one before it
 ///
 /// - Note: All state is touched only from the capture output queue, which is serial
 nonisolated final class ImpactListener: SampleBufferConsumer, @unchecked Sendable {
@@ -24,14 +27,17 @@ nonisolated final class ImpactListener: SampleBufferConsumer, @unchecked Sendabl
         /// Length of one analysis window, in seconds
         static let windowSeconds = 0.005
 
-        /// Time constant of the background level average, in seconds
-        static let backgroundTimeConstant = 1.0
+        /// Windows of history the background median is taken over (0.5 s)
+        static let backgroundWindows = 100
 
-        /// A window must be at least this many times louder than the background
+        /// Windows of history needed before anything can be detected
+        static let warmUpWindows = 20
+
+        /// A window's high-passed level must be at least this many times the background median
         static let backgroundRatio: Float = 8
 
-        /// Minimum window RMS (full scale is 1), so quiet rooms do not trigger
-        static let absoluteFloor: Float = 0.05
+        /// Minimum unfiltered window RMS (full scale is 1), so near-silence can't trigger
+        static let absoluteFloor: Float = 0.03
 
         /// The previous window must be quieter than this fraction of the current one (a sharp rise)
         static let riseFraction: Float = 0.5
@@ -45,9 +51,10 @@ nonisolated final class ImpactListener: SampleBufferConsumer, @unchecked Sendabl
     private let onImpact: @Sendable (ImpactEvent) -> Void
     private let logger = Logger(subsystem: "Clip", category: "ImpactListener")
 
-    /// Slow average of window RMS; zero until the first window seeds it
-    private var background: Float = 0
-    private var previousRMS: Float = 0
+    /// Recent high-passed window levels, oldest first
+    private var history: [Float] = []
+    private var previousLevel: Float = 0
+    private var lastSample: Float = 0
     private var lastEventTime = -Double.infinity
 
     // MARK: - Init
@@ -92,41 +99,66 @@ nonisolated final class ImpactListener: SampleBufferConsumer, @unchecked Sendabl
 
     /// Walks the samples one window at a time and reports any impact found
     private func analyse(_ samples: [Float], sampleRate: Double, startTime: Double) {
+        let filtered = highPass(samples)
         let windowLength = max(1, Int(sampleRate * ImpactConst.windowSeconds))
-        let smoothing = Float(ImpactConst.windowSeconds / ImpactConst.backgroundTimeConstant)
 
         for windowStart in stride(from: 0, to: samples.count, by: windowLength) {
-            let window = samples[windowStart..<min(windowStart + windowLength, samples.count)]
-            let rms = (window.reduce(0) { $0 + $1 * $1 } / Float(window.count)).squareRoot()
+            let range = windowStart..<min(windowStart + windowLength, samples.count)
+            let level = rms(filtered[range])
+            let loudness = rms(samples[range])
             let windowTime = startTime + Double(windowStart) / sampleRate
-            defer { previousRMS = rms }
-
-            // Seed the background from the first window so startup is not a false impact
-            if background == 0 {
-                background = rms
-                continue
-            }
+            defer { previousLevel = level }
 
             // Ringing after a strike is not background, so it must not raise the baseline
             if windowTime - lastEventTime < ImpactConst.debounceSeconds {
                 continue
             }
 
-            let isImpact = rms >= background * ImpactConst.backgroundRatio
-                && rms >= ImpactConst.absoluteFloor
-                && previousRMS < rms * ImpactConst.riseFraction
+            let background = median(history)
+            let isImpact = history.count >= ImpactConst.warmUpWindows
+                && level >= background * ImpactConst.backgroundRatio
+                && loudness >= ImpactConst.absoluteFloor
+                && previousLevel < level * ImpactConst.riseFraction
 
             if isImpact {
-                let peak = window.indices.max { abs(samples[$0]) < abs(samples[$1]) } ?? windowStart
+                let peak = range.max { abs(samples[$0]) < abs(samples[$1]) } ?? windowStart
                 let time = startTime + Double(peak) / sampleRate
                 lastEventTime = time
-                onImpact(ImpactEvent(time: time, strength: rms / background))
+                onImpact(ImpactEvent(time: time, strength: level / max(background, .leastNonzeroMagnitude)))
             }
 
             else {
-                background += smoothing * (rms - background)
+                history.append(level)
+
+                if history.count > ImpactConst.backgroundWindows {
+                    history.removeFirst()
+                }
             }
         }
+    }
+
+    /// First difference of the signal: a cheap high-pass that keeps clicks and drops rumble
+    ///
+    /// - Note: Carries the last sample across buffers so there's no false step at each boundary
+    private func highPass(_ samples: [Float]) -> [Float] {
+        var previous = lastSample
+        let filtered = samples.map { sample -> Float in
+            defer { previous = sample }
+            return sample - previous
+        }
+
+        lastSample = samples.last ?? lastSample
+        return filtered
+    }
+
+    private func rms(_ window: ArraySlice<Float>) -> Float {
+        guard !window.isEmpty else { return 0 }
+        return (window.reduce(0) { $0 + $1 * $1 } / Float(window.count)).squareRoot()
+    }
+
+    private func median(_ values: [Float]) -> Float {
+        guard !values.isEmpty else { return 0 }
+        return values.sorted()[values.count / 2]
     }
 
     // MARK: - Sample Conversion

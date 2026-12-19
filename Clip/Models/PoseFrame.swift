@@ -79,4 +79,14 @@ nonisolated struct PoseFrame: Codable, Hashable, Sendable {
         let length = hips.y - shoulders.y
         return length > 0 ? length : nil
     }
+
+    /// How high the hands are, in torso lengths above the hips
+    ///
+    /// - Note: 0 is hip height and 1 is roughly shoulder height. At address the hands sit a little below 0
+    var handHeight: Double? {
+        guard let hands, let hips, let torsoLength else { return nil }
+
+        // Image y points down, so "above the hips" is hips.y minus hands.y
+        return (hips.y - hands.y) / torsoLength
+    }
 }
