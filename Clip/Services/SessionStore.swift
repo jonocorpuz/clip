@@ -55,6 +55,11 @@ final class SessionStore {
         return sessions.first { $0.id == activeSessionID }
     }
 
+    /// Live copy of a session, so detail screens update as swings are added
+    func session(with id: UUID) -> Session? {
+        return sessions.first { $0.id == id }
+    }
+
     var isRecording: Bool {
         return activeSessionID != nil
     }
