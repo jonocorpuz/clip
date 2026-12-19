@@ -9,7 +9,7 @@ import Foundation
 
 // Swing Lab: runs Clip's detection pipeline on a recorded video, on the Mac.
 //
-//   swift-lab <video> [output folder]
+//   swing-lab <video> [output folder] [--fixture <file>]
 //
 // Prints what the live pipeline would have seen (impact sounds, pose coverage, hand height,
 // confirmed swings) and writes a contact sheet of the swing with the skeleton drawn on.
@@ -20,12 +20,13 @@ let liveAnalysisRate = 15.0
 let arguments = CommandLine.arguments
 guard arguments.count >= 2
 else {
-    print("usage: swing-lab <video> [output folder]")
+    print("usage: swing-lab <video> [output folder] [--fixture <file>]")
     exit(1)
 }
 
 let videoURL = URL(fileURLWithPath: arguments[1])
-let outputURL = URL(fileURLWithPath: arguments.count >= 3 ? arguments[2] : "Tools/SwingLab/output")
+let hasOutputFolder = arguments.count >= 3 && !arguments[2].hasPrefix("--")
+let outputURL = URL(fileURLWithPath: hasOutputFolder ? arguments[2] : "Tools/SwingLab/output")
 try FileManager.default.createDirectory(at: outputURL, withIntermediateDirectories: true)
 
 let source = try await VideoSource(url: videoURL)
@@ -148,4 +149,41 @@ for swing in swings {
         "\(position.label) " + (analysis.positions[position].map { String(format: "%.2f", $0) } ?? "--")
     }
     print("SwingAnalyzer: \(analysis.poseFrames.count) pose frames; " + summary.joined(separator: ", "))
+}
+
+// MARK: - Test fixture export
+
+// `--fixture <file>` writes what the detectors saw as JSON, so a real swing can become a unit test.
+// Only the joints the detectors use are kept, rounded, to keep the file small.
+if let flagIndex = arguments.firstIndex(of: "--fixture"), flagIndex + 1 < arguments.count {
+    let usedJoints: Set<BodyJoint> = [.leftWrist, .rightWrist, .leftShoulder, .rightShoulder, .leftHip, .rightHip]
+
+    func trimmed(_ pose: PoseFrame) -> PoseFrame {
+        let round = { (value: Double) in (value * 10_000).rounded() / 10_000 }
+        let joints = pose.joints.filter { usedJoints.contains($0.key) }.mapValues {
+            PoseJoint(x: round($0.x), y: round($0.y), confidence: (($0.confidence * 100).rounded()) / 100)
+        }
+        return PoseFrame(time: round(pose.time), joints: joints)
+    }
+
+    struct Fixture: Encodable {
+        let frameRate: Double
+        let impacts: [ImpactEvent]
+        let livePoses: [PoseFrame]
+        let swingPoses: [PoseFrame]
+    }
+
+    let impact = swings.first?.impactTime ?? 0
+    let fixture = Fixture(
+        frameRate: source.frameRate,
+        impacts: impactLog.events,
+        livePoses: livePoses.map(trimmed),
+        swingPoses: poses.filter { $0.time >= impact - 2.5 && $0.time <= impact + 1.5 }.compactMap(\.pose).map(trimmed)
+    )
+
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys]
+    let fixtureURL = URL(fileURLWithPath: arguments[flagIndex + 1])
+    try encoder.encode(fixture).write(to: fixtureURL)
+    print("Fixture: \(fixtureURL.path)")
 }
