@@ -7,15 +7,15 @@ cd "$(dirname "$0")/../.."
 APP=Clip
 xcrun swiftc -swift-version 5 -O \
     -o Tools/SwingLab/output/swing-lab \
-    $APP/Models/PoseFrame.swift \
-    $APP/Models/DetectionTypes.swift \
+    $APP/Models/Pose/*.swift \
+    $APP/Models/Detection/*.swift \
     $APP/Services/Capture/SampleBufferConsumer.swift \
     $APP/Services/Pose/PoseEstimator.swift \
     $APP/Services/Detection/ImpactListener.swift \
     $APP/Services/Detection/SwingDetector.swift \
     $APP/Services/Analysis/PositionDetector.swift \
     $APP/Services/Analysis/SwingAnalyzer.swift \
-    $APP/Models/SwingPosition.swift \
+    $APP/Models/Session/SwingPosition.swift \
     Tools/SwingLab/*.swift
 
 echo "Built Tools/SwingLab/output/swing-lab"

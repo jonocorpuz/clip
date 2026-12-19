@@ -7,29 +7,6 @@
 
 import Foundation
 
-/// Body joints Clip tracks, mirroring Vision's human body pose joints
-///
-/// - Note: "left" and "right" are the golfer's own left and right, not the image's
-nonisolated enum BodyJoint: String, CaseIterable, Codable, CodingKeyRepresentable, Sendable {
-    case nose, neck
-    case leftShoulder, rightShoulder
-    case leftElbow, rightElbow
-    case leftWrist, rightWrist
-    case root
-    case leftHip, rightHip
-    case leftKnee, rightKnee
-    case leftAnkle, rightAnkle
-}
-
-/// One joint's position in the upright (portrait) image
-///
-/// - Note: Normalized 0...1 with the origin at the top-left and y pointing down, matching SwiftUI drawing
-nonisolated struct PoseJoint: Codable, Hashable, Sendable {
-    let x: Double
-    let y: Double
-    let confidence: Float
-}
-
 /// The primary golfer's pose in a single video frame
 ///
 /// - Note: `time` is seconds on the capture clock, the same clock as audio timestamps and `ImpactEvent.time`
