@@ -37,6 +37,7 @@ final class SessionStore {
     let capture: CaptureControlling
     private let library: SessionStoring
     private let analyzer = SwingAnalyzer()
+    private let liveActivity = RecordingActivityService.shared
     private let logger = Logger(subsystem: "Clip", category: "SessionStore")
 
     private struct StoreConst {
@@ -92,6 +93,7 @@ final class SessionStore {
         sessions.insert(session, at: 0)
         activeSessionID = session.id
         persist(session)
+        liveActivity.start(for: session, club: preferences.club)
         errorMessage = nil
     }
 
@@ -106,6 +108,7 @@ final class SessionStore {
         sessions[index].endedAt = Date()
         let session = sessions[index]
         activeSessionID = nil
+        liveActivity.end()
 
         if session.swings.isEmpty {
             sessions.remove(at: index)
@@ -148,6 +151,7 @@ final class SessionStore {
         guard let index = sessions.firstIndex(where: { $0.id == sessionID }) else { return }
         sessions[index].swings.append(swing)
         persist(sessions[index])
+        liveActivity.swingSaved(totalSwings: sessions[index].swings.count)
 
         analyse(swing, in: sessionID)
     }
@@ -202,6 +206,7 @@ final class SessionStore {
     /// Sets the club stamped on swings from now on
     func selectClub(_ club: Club?) {
         preferences.club = club
+        liveActivity.clubChanged(to: club)
     }
 
     // MARK: - Library
