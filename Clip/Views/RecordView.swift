@@ -22,6 +22,10 @@ struct RecordView: View {
         static let stopRadius: CGFloat = 8
         static let sideSize: CGFloat = 52
         static let sideRadius: CGFloat = 18
+
+        /// Wide enough for the longest club name ("Pitching Wedge"), so the menu doesn't jump as clubs change
+        static let clubMenuWidth: CGFloat = 170
+        static let menuPadding: CGFloat = 12
     }
 
     var body: some View {
@@ -51,8 +55,8 @@ struct RecordView: View {
     private var topBar: some View {
         HStack(spacing: 8) {
             frameRateMenu
-            clubMenu
             Spacer()
+            clubMenu
         }
     }
 
@@ -72,7 +76,10 @@ struct RecordView: View {
                 }
             }
         } label: {
-            menuLabel(store.settings.frameRate.label)
+            menuLabel {
+                Text(store.settings.frameRate.label)
+                    .font(.system(.footnote, design: .monospaced, weight: .bold))
+            }
         }
     }
 
@@ -107,19 +114,27 @@ struct RecordView: View {
                 }
             }
         } label: {
-            menuLabel(selected?.shortLabel ?? "Club")
+            menuLabel(width: Const.clubMenuWidth) {
+                Label(selected?.name ?? "Select club", systemImage: "figure.golf")
+                    .font(.system(.footnote, design: .rounded, weight: .bold))
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
     }
 
-    /// Coral capsule with a chevron, shared by both top menus
-    private func menuLabel(_ text: String) -> some View {
-        HStack(spacing: 4) {
-            Text(text)
-            Image(systemName: "chevron.down").font(.caption2)
+    /// Coral capsule with a trailing chevron, shared by both top menus
+    ///
+    /// - Parameter width: Fixed width for the capsule; `nil` hugs the content
+    private func menuLabel<Content: View>(width: CGFloat? = nil, @ViewBuilder _ content: () -> Content) -> some View {
+        HStack(spacing: 6) {
+            content()
+            Image(systemName: "chevron.down")
+                .font(.caption2.weight(.bold))
         }
-        .font(.system(.footnote, design: .monospaced, weight: .bold))
+        .frame(width: width.map { $0 - 2 * Const.menuPadding })
         .foregroundStyle(.white)
-        .padding(.horizontal, 12)
+        .padding(.horizontal, Const.menuPadding)
         .padding(.vertical, 8)
         .background(Color.clipCoral, in: Capsule())
     }
