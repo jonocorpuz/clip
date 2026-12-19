@@ -8,7 +8,7 @@
 import AVFoundation
 import os
 
-/// Owns the `AVCaptureSession` and routes camera frames to the recorder
+/// Owns the `AVCaptureSession` and routes camera frames to every registered consumer
 ///
 /// All session work happens on `sessionQueue`; frames and audio arrive on one `outputQueue`.
 ///
@@ -53,7 +53,8 @@ nonisolated final class CameraPipeline: NSObject, @unchecked Sendable,
     private var isWired = false
 
     /// Only read and written on `outputQueue`
-    private var recorder: RollingRecorder?
+    /// Receivers of the live feed; only touched on `outputQueue`
+    private var consumers: [SampleBufferConsumer] = []
 
     // MARK: - Configuration
 
@@ -96,10 +97,10 @@ nonisolated final class CameraPipeline: NSObject, @unchecked Sendable,
         }
     }
 
-    /// Swaps the recorder that receives frames; `nil` discards them
-    func setRecorder(_ newRecorder: RollingRecorder?) {
+    /// Replaces everything that receives frames; an empty list discards them
+    func setConsumers(_ newConsumers: [SampleBufferConsumer]) {
         outputQueue.async { [self] in
-            recorder = newRecorder
+            consumers = newConsumers
         }
     }
 
@@ -225,11 +226,11 @@ nonisolated final class CameraPipeline: NSObject, @unchecked Sendable,
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         if output === videoOutput {
-            recorder?.appendVideo(sampleBuffer)
+            consumers.forEach { $0.consumeVideo(sampleBuffer) }
         }
 
         else {
-            recorder?.appendAudio(sampleBuffer)
+            consumers.forEach { $0.consumeAudio(sampleBuffer) }
         }
     }
 }

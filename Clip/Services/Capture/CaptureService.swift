@@ -24,6 +24,9 @@ final class CaptureService: CaptureControlling {
     private(set) var settings = CaptureSettings()
     private(set) var exposure = ExposureReading()
     private(set) var previewSession: AVCaptureSession?
+    private(set) var golferStatus = GolferStatus.searching
+
+    @ObservationIgnored let detectedClips: AsyncStream<CapturedClip>
 
     // MARK: - Internals
 
@@ -31,6 +34,23 @@ final class CaptureService: CaptureControlling {
     @ObservationIgnored private let logger = Logger(subsystem: "Clip", category: "CaptureService")
     @ObservationIgnored private var recorder: RollingRecorder?
     @ObservationIgnored private var exposureController: ExposureController?
+    @ObservationIgnored private var monitor: SwingMonitor?
+    @ObservationIgnored private let clipContinuation: AsyncStream<CapturedClip>.Continuation
+
+    private struct SwingClipConst {
+        /// Footage kept before impact, covering address and the backswing
+        static let secondsBeforeImpact: Double = 3
+
+        /// Footage kept after impact, covering the follow-through and finish
+        static let secondsAfterImpact: Double = 2
+
+        /// Extra wait so the last frames are written before exporting
+        static let exportMargin: Double = 0.25
+    }
+
+    init() {
+        (detectedClips, clipContinuation) = AsyncStream.makeStream(of: CapturedClip.self)
+    }
 
     // MARK: - CaptureControlling
 
@@ -62,11 +82,13 @@ final class CaptureService: CaptureControlling {
     func stop() async {
         exposureController?.stop()
         exposureController = nil
-        pipeline.setRecorder(nil)
+        pipeline.setConsumers([])
         recorder?.reset()
         recorder = nil
+        monitor = nil
         await pipeline.stopRunning()
         previewSession = nil
+        golferStatus = .searching
         state = .idle
     }
 
@@ -79,7 +101,7 @@ final class CaptureService: CaptureControlling {
         settings.frameRate = frameRate
         exposureController?.stop(restoreAuto: false)
         exposureController = nil
-        pipeline.setRecorder(nil)
+        pipeline.setConsumers([])
         recorder?.reset()
 
         do {
@@ -100,15 +122,55 @@ final class CaptureService: CaptureControlling {
             throw RollingRecorder.RecorderError.noFootage
         }
 
-        return try await recorder.exportRecent(seconds: seconds, frameRate: settings.frameRate)
+        return try await recorder.export(.lastSeconds(seconds), frameRate: settings.frameRate)
     }
 
     // MARK: - Helpers
 
+    /// Starts a fresh rolling buffer and swing monitor and connects both to the camera feed
     private func beginRecording(frameRate: Int) {
         let newRecorder = RollingRecorder(frameRate: frameRate)
+
+        let newMonitor = SwingMonitor(captureFrameRate: frameRate) { [weak self] swing, latestPoseTime in
+            Task { @MainActor [weak self] in
+                await self?.saveDetectedSwing(swing, latestPoseTime: latestPoseTime)
+            }
+        } onStatus: { [weak self] status in
+            Task { @MainActor [weak self] in
+                self?.golferStatus = status
+            }
+        }
+
         recorder = newRecorder
-        pipeline.setRecorder(newRecorder)
+        monitor = newMonitor
+        pipeline.setConsumers([newRecorder, newMonitor])
+    }
+
+    // MARK: - Automatic swings
+
+    /// Waits for the follow-through to be recorded, then cuts the swing out of the buffer
+    ///
+    /// - Parameter latestPoseTime: Capture-clock time of the newest frame, used as "now"
+    private func saveDetectedSwing(_ swing: DetectedSwing, latestPoseTime: Double) async {
+        guard let recorder else { return }
+
+        let start = swing.impactTime - SwingClipConst.secondsBeforeImpact
+        let end = swing.impactTime + SwingClipConst.secondsAfterImpact
+        let wait = end - latestPoseTime + SwingClipConst.exportMargin
+
+        if wait > 0 {
+            try? await Task.sleep(for: .seconds(wait))
+        }
+
+        do {
+            var clip = try await recorder.export(.range(start: start, end: end), frameRate: settings.frameRate)
+            clip.impactOffset = swing.impactTime - clip.startTime
+            clipContinuation.yield(clip)
+        }
+
+        catch {
+            logger.error("Saving detected swing failed: \(error.localizedDescription)")
+        }
     }
 
     private func beginExposure() {

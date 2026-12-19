@@ -198,10 +198,10 @@ Clip/
 
 ## 9. Build Order (thin slices)
 
-1. **Capture:** frame-rate toggle, shutter priority, rolling buffer, and a manual "keep last 5 s" button.
-2. **Home + gallery shell:** session cards, the record pill, and saved clips playing back.
+1. ✅ **Capture:** frame-rate toggle, shutter priority, rolling buffer, and a manual "keep last 5 s" button.
+2. ✅ **Home + gallery shell:** session cards, the record pill, and saved clips playing back.
 3. **Pose pipeline:** `VisionPoseProvider` + `PoseNormalizer`, run on saved clips, with a debug skeleton
    drawn over them. This is also the first version of the skeleton overlay.
-4. **Live detection:** `ImpactListener` + `SwingDetector`, so swings save automatically.
+4. ✅ **Live detection:** `ImpactListener` + `SwingDetector`, so swings save automatically.
 5. **Positions v1:** `HeuristicPositionDetector` and the P1–P10 strip.
 6. **Later:** event model (positions v2), camera assistant, pro comparison.

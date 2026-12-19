@@ -48,6 +48,7 @@ final class SessionStore {
         self.capture = capture
         self.library = library
         loadSessions()
+        listenForDetectedSwings()
     }
 
     var activeSession: Session? {
@@ -120,11 +121,7 @@ final class SessionStore {
 
         do {
             let clip = try await capture.keepRecent(seconds: ClipConst.manualKeepSeconds)
-            let swing = try library.importClip(clip, into: sessionID)
-
-            guard let index = activeIndex else { return }
-            sessions[index].swings.append(swing)
-            persist(sessions[index])
+            try add(clip, to: sessionID)
             errorMessage = nil
         }
 
@@ -132,6 +129,38 @@ final class SessionStore {
             logger.error("Keeping swing failed: \(error.localizedDescription)")
             errorMessage = "Couldn't save that swing."
         }
+    }
+
+    /// Adds every automatically detected swing to the session that's recording
+    ///
+    /// - Note: Runs for the store's lifetime; clips arriving with no active session are discarded
+    private func listenForDetectedSwings() {
+        Task { [weak self, clips = capture.detectedClips] in
+            for await clip in clips {
+                guard let self, let sessionID = self.activeSessionID
+                else {
+                    try? FileManager.default.removeItem(at: clip.fileURL)
+                    continue
+                }
+
+                do {
+                    try self.add(clip, to: sessionID)
+                }
+
+                catch {
+                    self.logger.error("Adding detected swing failed: \(error.localizedDescription)")
+                }
+            }
+        }
+    }
+
+    /// Moves a clip into the library and appends it to the session as a new swing
+    private func add(_ clip: CapturedClip, to sessionID: UUID) throws {
+        let swing = try library.importClip(clip, into: sessionID)
+
+        guard let index = sessions.firstIndex(where: { $0.id == sessionID }) else { return }
+        sessions[index].swings.append(swing)
+        persist(sessions[index])
     }
 
     /// Changes frame rate, applying it live if the camera is running

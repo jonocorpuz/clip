@@ -38,4 +38,10 @@ nonisolated struct CapturedClip: Sendable {
     let duration: Double
     let frameRate: FrameRate
     let recordedAt: Date
+
+    /// Where the clip starts on the capture clock, in seconds
+    let startTime: Double
+
+    /// Impact, in seconds from the start of the clip; `nil` for manually kept clips
+    var impactOffset: Double? = nil
 }

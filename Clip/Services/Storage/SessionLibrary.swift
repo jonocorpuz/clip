@@ -87,10 +87,15 @@ final class SessionLibrary: SessionStoring {
         let fileName = "\(FileConst.clipPrefix)\(UUID().uuidString).\(FileConst.clipExtension)"
         try fileManager.moveItem(at: clip.fileURL, to: folder.appendingPathComponent(fileName))
 
+        // The impact sound marks P7 exactly, so detected swings start with one position filled in
+        let positions: [SwingPosition: Double] = clip.impactOffset.map { [.p7: $0] } ?? [:]
+
         return Swing(clipFileName: fileName,
                      recordedAt: clip.recordedAt,
                      duration: clip.duration,
-                     frameRate: clip.frameRate)
+                     frameRate: clip.frameRate,
+                     impactTime: clip.impactOffset,
+                     positions: positions)
     }
 
     /// Full URL of a swing's clip inside its session folder
