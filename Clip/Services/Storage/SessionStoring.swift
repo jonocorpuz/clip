@@ -26,6 +26,11 @@ protocol SessionStoring: AnyObject {
     /// Full file URL of a swing's clip
     func clipURL(for swing: Swing, in sessionID: UUID) -> URL
 
+    /// Writes a swing's pose track next to its clip
+    ///
+    /// - Returns: The file name to store in `Swing.poseFileName`
+    func savePoseTrack(_ frames: [PoseFrame], for swing: Swing, in sessionID: UUID) throws -> String
+
     /// Removes the session folder and everything in it
     func delete(_ sessionID: UUID) throws
 }
