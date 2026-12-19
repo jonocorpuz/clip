@@ -14,3 +14,6 @@ build/
 
 # Secrets
 .env
+
+# Reference project (style only, has its own repo)
+Guage/
