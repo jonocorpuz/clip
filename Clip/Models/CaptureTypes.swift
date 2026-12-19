@@ -8,7 +8,7 @@
 import Foundation
 
 /// Lifecycle of the camera pipeline
-enum CaptureState: Equatable {
+nonisolated enum CaptureState: Equatable {
     case idle
     case configuring
     case running
@@ -18,7 +18,7 @@ enum CaptureState: Equatable {
 /// Snapshot of what the exposure controller is currently doing
 ///
 /// - Note: `isLowLight` is true when ISO is at its maximum and the shutter is already at its slowest allowed value
-struct ExposureReading: Equatable {
+nonisolated struct ExposureReading: Equatable {
     var shutter: Double = 0
     var iso: Float = 0
     var isLowLight: Bool = false
@@ -33,7 +33,7 @@ struct ExposureReading: Equatable {
 /// A clip cut from the rolling buffer, waiting to be moved into the library
 ///
 /// - Note: `fileURL` points into a temporary folder. The library moves the file, so it is only valid until imported
-struct CapturedClip {
+nonisolated struct CapturedClip: Sendable {
     let fileURL: URL
     let duration: Double
     let frameRate: FrameRate

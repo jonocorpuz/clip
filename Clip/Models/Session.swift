@@ -11,7 +11,7 @@ import Foundation
 ///
 /// - Note: `clipFileName` is relative to the owning session's folder; ask `SessionStoring` for the full URL
 /// - Note: Position and impact times are seconds from the start of the clip
-struct Swing: Identifiable, Codable, Hashable {
+nonisolated struct Swing: Identifiable, Codable, Hashable {
     let id: UUID
     let clipFileName: String
     let recordedAt: Date
@@ -39,7 +39,7 @@ struct Swing: Identifiable, Codable, Hashable {
 }
 
 /// One trip to the range: a stretch of continuous recording and the swings kept from it
-struct Session: Identifiable, Codable, Hashable {
+nonisolated struct Session: Identifiable, Codable, Hashable {
     let id: UUID
     let startedAt: Date
     var endedAt: Date?

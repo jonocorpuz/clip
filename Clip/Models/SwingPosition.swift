@@ -10,7 +10,7 @@ import Foundation
 /// The ten checkpoints of the P-system swing model
 ///
 /// - Note: String raw values keep the JSON readable ("p1" ... "p10")
-enum SwingPosition: String, CaseIterable, Codable, CodingKeyRepresentable, Identifiable {
+nonisolated enum SwingPosition: String, CaseIterable, Codable, CodingKeyRepresentable, Identifiable {
     case p1, p2, p3, p4, p5, p6, p7, p8, p9, p10
 
     var id: String { rawValue }
