@@ -192,6 +192,7 @@ nonisolated struct SwingDetector {
     private func samples(from start: Double, to end: Double) -> [HandSample] {
         return history.compactMap { frame in
             guard frame.time >= start, frame.time <= end,
+                  let height = frame.handHeight,
                   let hands = frame.hands,
                   let hips = frame.hips,
                   let torso = frame.torsoLength
@@ -199,10 +200,7 @@ nonisolated struct SwingDetector {
                 return nil
             }
 
-            // Image y points down, so "above the hips" is hips.y minus hands.y
-            return HandSample(time: frame.time,
-                              x: (hands.x - hips.x) / torso,
-                              height: (hips.y - hands.y) / torso)
+            return HandSample(time: frame.time, x: (hands.x - hips.x) / torso, height: height)
         }
     }
 }
