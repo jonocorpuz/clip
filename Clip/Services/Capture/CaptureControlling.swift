@@ -24,6 +24,14 @@ protocol CaptureControlling: AnyObject {
     /// - Note: `nil` until configured, and always `nil` in mocks
     var previewSession: AVCaptureSession? { get }
 
+    /// Whether a golfer is currently being tracked
+    var golferStatus: GolferStatus { get }
+
+    /// Clips of swings detected automatically, delivered as each one finishes exporting
+    ///
+    /// - Note: One stream for the lifetime of the service; iterate it once
+    var detectedClips: AsyncStream<CapturedClip> { get }
+
     /// Asks for camera and microphone access
     ///
     /// - Returns: `true` only if both were granted

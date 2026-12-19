@@ -17,6 +17,8 @@ final class MockCapture: CaptureControlling {
     var settings = CaptureSettings()
     var exposure = ExposureReading(shutter: 1.0 / 2000.0, iso: 400, isLowLight: false)
     var previewSession: AVCaptureSession? { return nil }
+    var golferStatus = GolferStatus.found
+    let detectedClips = AsyncStream<CapturedClip> { $0.finish() }
 
     func requestPermissions() async -> Bool { return true }
 
@@ -37,7 +39,8 @@ final class MockCapture: CaptureControlling {
         return CapturedClip(fileURL: URL(fileURLWithPath: "/dev/null"),
                             duration: seconds,
                             frameRate: settings.frameRate,
-                            recordedAt: Date())
+                            recordedAt: Date(),
+                            startTime: 0)
     }
 }
 

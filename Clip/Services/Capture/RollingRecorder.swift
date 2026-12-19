@@ -15,7 +15,7 @@ import os
 /// without re-encoding.
 ///
 /// - Note: Not main-actor isolated. All state is touched only on its own serial queue
-nonisolated final class RollingRecorder: @unchecked Sendable {
+nonisolated final class RollingRecorder: SampleBufferConsumer, @unchecked Sendable {
 
     // MARK: - Types
 
@@ -98,7 +98,7 @@ nonisolated final class RollingRecorder: @unchecked Sendable {
     // MARK: - Appending
 
     /// Feeds one video frame; rotates to a new segment file when the current one is old enough
-    func appendVideo(_ sampleBuffer: CMSampleBuffer) {
+    func consumeVideo(_ sampleBuffer: CMSampleBuffer) {
         // Sample buffers are immutable once delivered, so handing one to the queue is safe
         nonisolated(unsafe) let buffer = sampleBuffer
         queue.async { [self] in
@@ -123,7 +123,7 @@ nonisolated final class RollingRecorder: @unchecked Sendable {
     }
 
     /// Feeds one audio buffer to the current segment
-    func appendAudio(_ sampleBuffer: CMSampleBuffer) {
+    func consumeAudio(_ sampleBuffer: CMSampleBuffer) {
         nonisolated(unsafe) let buffer = sampleBuffer
         queue.async { [self] in
             guard let current = active,
@@ -140,14 +140,30 @@ nonisolated final class RollingRecorder: @unchecked Sendable {
 
     // MARK: - Export
 
-    /// Cuts the most recent `seconds` of footage into one new movie file
+    /// Which part of the buffer to cut into a clip
+    enum ClipWindow {
+        /// The newest footage, this many seconds long
+        case lastSeconds(Double)
+
+        /// An exact span on the capture clock, in seconds
+        case range(start: Double, end: Double)
+    }
+
+    /// Everything an export needs to know about the buffer at one instant
+    private struct BufferSnapshot {
+        let segments: [Segment]
+        let newestPTS: CMTime
+        let newestWallClock: Date
+    }
+
+    /// Cuts part of the buffer into one new movie file, without re-encoding
     ///
     /// - Parameters:
-    ///   - seconds: Length of the clip. Shorter if the buffer holds less
+    ///   - window: The footage to keep. Clamped to what the buffer still holds
     ///   - frameRate: Frame rate to record on the returned clip
-    /// - Throws: `RecorderError.noFootage` if nothing has been recorded
-    func exportRecent(seconds: Double, frameRate: FrameRate) async throws -> CapturedClip {
-        let (available, endWallClock) = await snapshot()
+    /// - Throws: `RecorderError.noFootage` if the buffer holds nothing in the window
+    func export(_ window: ClipWindow, frameRate: FrameRate) async throws -> CapturedClip {
+        let snapshot = await takeSnapshot()
 
         defer {
             queue.async { [self] in
@@ -155,25 +171,77 @@ nonisolated final class RollingRecorder: @unchecked Sendable {
             }
         }
 
-        guard available.isEmpty == false
+        guard let oldest = snapshot.segments.first, let newest = snapshot.segments.last
         else {
             throw RecorderError.noFootage
         }
 
+        let (requestedStart, requestedEnd) = resolve(window, newestEnd: newest.endPTS)
+        let start = max(requestedStart, oldest.startPTS)
+        let end = min(requestedEnd, newest.endPTS)
+        let wanted = snapshot.segments.filter { $0.endPTS > start && $0.startPTS < end }
+
+        guard let first = wanted.first, end > start
+        else {
+            throw RecorderError.noFootage
+        }
+
+        let composition = try await stitch(wanted)
+
+        // Segments are back to back, so composition time is capture time minus the first segment's start
+        let trim = CMTimeRange(start: start - first.startPTS, end: end - first.startPTS)
+        let outputURL = folder.deletingLastPathComponent().appendingPathComponent("Clip-\(UUID().uuidString).mov")
+
+        guard let exporter = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough)
+        else {
+            throw RecorderError.exportFailed("Could not create export session")
+        }
+
+        exporter.timeRange = trim
+
+        do {
+            try await exporter.export(to: outputURL, as: .mov)
+        }
+
+        catch {
+            throw RecorderError.exportFailed(error.localizedDescription)
+        }
+
+        let secondsBeforeNewest = (snapshot.newestPTS - start).seconds
+
+        return CapturedClip(
+            fileURL: outputURL,
+            duration: trim.duration.seconds,
+            frameRate: frameRate,
+            recordedAt: snapshot.newestWallClock.addingTimeInterval(-secondsBeforeNewest),
+            startTime: start.seconds
+        )
+    }
+
+    /// Turns a window into start and end times on the capture clock
+    private func resolve(_ window: ClipWindow, newestEnd: CMTime) -> (CMTime, CMTime) {
+        switch window {
+        case .lastSeconds(let seconds):
+            return (newestEnd - time(seconds), newestEnd)
+
+        case .range(let start, let end):
+            return (time(start), time(end))
+        }
+    }
+
+    /// Joins segment files end to end into one composition
+    private func stitch(_ segments: [Segment]) async throws -> AVMutableComposition {
         let composition = AVMutableComposition()
+
         guard let videoTrack = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid),
               let audioTrack = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
         else {
             throw RecorderError.exportFailed("Could not create composition tracks")
         }
 
-        // Only the segments touching the last `seconds` are needed
-        let newestEnd = available.last!.endPTS
-        let windowStart = newestEnd - CMTime(seconds: seconds, preferredTimescale: RecorderConst.timescale)
-        let wanted = available.filter { $0.endPTS > windowStart }
         var cursor = CMTime.zero
 
-        for segment in wanted {
+        for segment in segments {
             let asset = AVURLAsset(url: segment.url)
 
             guard let sourceVideo = try await asset.loadTracks(withMediaType: .video).first
@@ -202,49 +270,29 @@ nonisolated final class RollingRecorder: @unchecked Sendable {
             composition.removeTrack(audioTrack)
         }
 
-        let total = cursor.seconds
-        let clipSeconds = min(seconds, total)
-        let trimStart = CMTime(seconds: total - clipSeconds, preferredTimescale: RecorderConst.timescale)
-
-        let outputURL = folder.deletingLastPathComponent().appendingPathComponent("Clip-\(UUID().uuidString).mov")
-
-        guard let exporter = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough)
-        else {
-            throw RecorderError.exportFailed("Could not create export session")
-        }
-
-        exporter.timeRange = CMTimeRange(start: trimStart, duration: CMTime(seconds: clipSeconds, preferredTimescale: RecorderConst.timescale))
-
-        do {
-            try await exporter.export(to: outputURL, as: .mov)
-        }
-
-        catch {
-            throw RecorderError.exportFailed(error.localizedDescription)
-        }
-
-        return CapturedClip(
-            fileURL: outputURL,
-            duration: clipSeconds,
-            frameRate: frameRate,
-            recordedAt: endWallClock.addingTimeInterval(-clipSeconds)
-        )
+        return composition
     }
 
-    /// Finishes the in-progress segment, waits for every pending file, and returns the finished list
+    /// Finishes the in-progress segment, waits for every pending file, and describes the buffer
     ///
     /// Also pins the files so pruning cannot delete them mid-export.
-    private func snapshot() async -> ([Segment], Date) {
+    private func takeSnapshot() async -> BufferSnapshot {
         return await withCheckedContinuation { continuation in
             queue.async { [self] in
                 exportsInFlight += 1
                 finish(endingAt: nil)
 
                 finishGroup.notify(queue: queue) { [self] in
-                    continuation.resume(returning: (segments, newestWallClock))
+                    continuation.resume(returning: BufferSnapshot(segments: segments,
+                                                                  newestPTS: newestPTS,
+                                                                  newestWallClock: newestWallClock))
                 }
             }
         }
+    }
+
+    private func time(_ seconds: Double) -> CMTime {
+        return CMTime(seconds: seconds, preferredTimescale: RecorderConst.timescale)
     }
 
     // MARK: - Segment management
