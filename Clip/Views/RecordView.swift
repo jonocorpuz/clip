@@ -20,6 +20,7 @@ struct RecordView: View {
     private struct Const {
         static let shutterSize: CGFloat = 78
         static let sideSize: CGFloat = 52
+        static let statusDotSize: CGFloat = 8
     }
 
     var body: some View {
@@ -30,6 +31,7 @@ struct RecordView: View {
 
             VStack(spacing: 12) {
                 topBar
+                golferStatusChip
                 if store.capture.exposure.isLowLight {
                     lowLightWarning
                 }
@@ -88,6 +90,26 @@ struct RecordView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .background(.black.opacity(0.5), in: Capsule())
+    }
+
+    /// Tells the golfer whether auto-detection can see them
+    private var golferStatusChip: some View {
+        let isTracking = store.capture.golferStatus == .found
+
+        return HStack(spacing: 8) {
+            Circle()
+                .fill(isTracking ? Color.clipCoral : Color.clipSubtle)
+                .frame(width: Const.statusDotSize, height: Const.statusDotSize)
+
+            Text(isTracking ? "Tracking · swings save automatically" : "Step into frame to start tracking")
+                .font(.system(.footnote, design: .rounded, weight: .semibold))
+                .foregroundStyle(.white)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.black.opacity(0.5), in: Capsule())
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .animation(.easeInOut, value: isTracking)
     }
 
     private var lowLightWarning: some View {
