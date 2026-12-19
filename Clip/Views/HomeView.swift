@@ -67,9 +67,6 @@ struct HomeView: View {
                 }
             }
         }
-        .onChange(of: store.isRecording) { _, isRecording in
-            showRecord = isRecording
-        }
     }
 
     /// Bridges the optional session being renamed to the alert's presentation flag
@@ -166,7 +163,7 @@ struct HomeView: View {
             Text("No sessions yet")
                 .font(.system(.title3, design: .rounded, weight: .bold))
                 .foregroundStyle(Color.clipInk)
-            Text("Set your phone on a tripod and tap Start session.")
+            Text("Set your phone on a tripod and tap Open camera.")
                 .font(.system(.subheadline, design: .rounded))
                 .foregroundStyle(Color.clipSubtle)
                 .multilineTextAlignment(.center)
@@ -201,13 +198,7 @@ struct HomeView: View {
         TimelineView(.periodic(from: .now, by: 1)) { _ in
             RecordPill(isRecording: store.isRecording,
                        elapsed: store.activeSession?.duration ?? 0) {
-                if store.isRecording {
-                    showRecord = true
-                }
-
-                else {
-                    Task { await store.startSession() }
-                }
+                showRecord = true
             }
         }
         .padding(.horizontal)

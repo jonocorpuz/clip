@@ -42,12 +42,30 @@ protocol CaptureControlling: AnyObject {
     /// - Returns: `true` only if both were granted
     func requestPermissions() async -> Bool
 
-    /// Configures the camera with `settings`, starts the session and begins filling the rolling buffer
-    func start(with settings: CaptureSettings) async
+    /// True while swings are being detected and saved
+    var isDetecting: Bool { get }
 
-    /// Stops the session and deletes the rolling buffer
-    func stop() async
+    // MARK: - Camera
 
-    /// Switches frame rate while running; the rolling buffer restarts
+    /// Configures the camera with `settings` and starts the preview; nothing is recorded yet
+    func startCamera(with settings: CaptureSettings) async
+
+    /// Stops detection if it's running, then the camera
+    func stopCamera() async
+
+    /// Switches frame rate while the camera is on; a running buffer restarts
     func setFrameRate(_ frameRate: FrameRate) async
+
+    /// Switches between the back and front camera while the camera is on; a running buffer restarts
+    func setCamera(_ position: CameraPosition) async
+
+    // MARK: - Detection
+
+    /// Starts the rolling buffer and swing detection on the running camera
+    func startDetecting()
+
+    /// Stops detection, finishes saving any swing already recognized, then deletes the rolling buffer
+    ///
+    /// - Note: The camera keeps running. Can take a couple of seconds if a swing was just hit
+    func stopDetecting() async
 }

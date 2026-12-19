@@ -23,17 +23,32 @@ final class MockCapture: CaptureControlling {
 
     func requestPermissions() async -> Bool { return true }
 
-    func start(with settings: CaptureSettings) async {
+    private(set) var isDetecting = false
+
+    func startCamera(with settings: CaptureSettings) async {
         self.settings = settings
         state = .running
     }
 
-    func stop() async {
+    func stopCamera() async {
+        isDetecting = false
         state = .idle
     }
 
     func setFrameRate(_ frameRate: FrameRate) async {
         settings.frameRate = frameRate
+    }
+
+    func setCamera(_ position: CameraPosition) async {
+        settings.camera = position
+    }
+
+    func startDetecting() {
+        isDetecting = true
+    }
+
+    func stopDetecting() async {
+        isDetecting = false
     }
 }
 

@@ -9,7 +9,7 @@ import SwiftUI
 
 /// Floating capsule pinned to the bottom of Home
 ///
-/// The whole pill is one tap target. Idle it reads "Start session"; while recording it shows a
+/// The whole pill is one tap target. Idle it reads "Open camera"; while recording it shows a
 /// red dot, "Recording" and the live timer.
 struct RecordPill: View {
     let isRecording: Bool
@@ -34,7 +34,7 @@ struct RecordPill: View {
             .shadow(color: Color.clipCoral.opacity(0.4), radius: 16, y: 8)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(isRecording ? "Open recording" : "Start session")
+        .accessibilityLabel(isRecording ? "Open recording" : "Open camera")
     }
 
     // MARK: - Subviews
@@ -60,7 +60,7 @@ struct RecordPill: View {
         }
 
         else {
-            Text("Start session")
+            Text("Open camera")
                 .font(.system(.title3, design: .rounded, weight: .bold))
                 .foregroundStyle(.white)
         }

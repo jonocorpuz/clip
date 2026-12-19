@@ -44,6 +44,7 @@ nonisolated final class CameraPipeline: NSObject, @unchecked Sendable,
 
     let session = AVCaptureSession()
     private(set) var device: AVCaptureDevice?
+    private var videoInput: AVCaptureDeviceInput?
 
     private let sessionQueue = DispatchQueue(label: "clip.session")
     private let outputQueue = DispatchQueue(label: "clip.output")
@@ -58,16 +59,20 @@ nonisolated final class CameraPipeline: NSObject, @unchecked Sendable,
 
     // MARK: - Configuration
 
-    /// Wires inputs and outputs on first use, then selects the 1080p format for `frameRate`
+    /// Wires the outputs on first use, switches to the camera at `position`, then selects its 1080p format for `frameRate`
     ///
     /// - Returns: The frame rate actually applied, which is lower than requested if the camera cannot do it
-    func configure(frameRate: Int) async throws -> Int {
+    func configure(frameRate: Int, position: CameraPosition) async throws -> Int {
         return try await onSessionQueue { [self] in
             session.beginConfiguration()
             defer { session.commitConfiguration() }
 
             if isWired == false {
-                try wireInputsAndOutputs()
+                try wireOutputs()
+            }
+
+            if device?.position != position.devicePosition {
+                try useCamera(at: position)
             }
 
             guard let device
@@ -104,21 +109,9 @@ nonisolated final class CameraPipeline: NSObject, @unchecked Sendable,
         }
     }
 
-    private func wireInputsAndOutputs() throws {
+    /// Adds the microphone and both data outputs; runs once per pipeline
+    private func wireOutputs() throws {
         session.sessionPreset = .inputPriority
-
-        guard let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
-        else {
-            throw PipelineError.noCamera
-        }
-
-        let cameraInput = try AVCaptureDeviceInput(device: camera)
-        guard session.canAddInput(cameraInput)
-        else {
-            throw PipelineError.cannotAddIO
-        }
-        session.addInput(cameraInput)
-        device = camera
 
         if let microphone = AVCaptureDevice.default(for: .audio),
            let micInput = try? AVCaptureDeviceInput(device: microphone),
@@ -139,10 +132,46 @@ nonisolated final class CameraPipeline: NSObject, @unchecked Sendable,
         }
         session.addOutput(videoOutput)
         session.addOutput(audioOutput)
-
-        // Stabilisation adds latency and crops the frame, and the camera is on a tripod anyway
-        videoOutput.connection(with: .video)?.preferredVideoStabilizationMode = .off
         isWired = true
+    }
+
+    /// Replaces the video input with the wide camera at `position`
+    ///
+    /// - Note: Call inside a configuration block on the session queue
+    private func useCamera(at position: CameraPosition) throws {
+        guard let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position.devicePosition)
+        else {
+            throw PipelineError.noCamera
+        }
+
+        let cameraInput = try AVCaptureDeviceInput(device: camera)
+
+        if let current = videoInput {
+            session.removeInput(current)
+        }
+
+        guard session.canAddInput(cameraInput)
+        else {
+            // Put the old camera back rather than leave the session with none
+            if let current = videoInput {
+                session.addInput(current)
+            }
+            throw PipelineError.cannotAddIO
+        }
+
+        session.addInput(cameraInput)
+        videoInput = cameraInput
+        device = camera
+
+        // A new input means a new connection, so its options are set again each time
+        if let connection = videoOutput.connection(with: .video) {
+            // Stabilisation adds latency and crops the frame, and the camera is on a tripod anyway
+            connection.preferredVideoStabilizationMode = .off
+
+            // Frames stay unmirrored so every consumer sees the same sensor orientation for either camera
+            connection.automaticallyAdjustsVideoMirroring = false
+            connection.isVideoMirrored = false
+        }
     }
 
     // MARK: - Format selection
@@ -182,7 +211,12 @@ nonisolated final class CameraPipeline: NSObject, @unchecked Sendable,
         }
 
         else {
-            chosen = formats.max(by: { maxRate($0) < maxRate($1) })!
+            guard let fastest = formats.max(by: { maxRate($0) < maxRate($1) })
+            else {
+                throw PipelineError.noFormat
+            }
+
+            chosen = fastest
             appliedRate = Int(maxRate(chosen))
             logger.notice("Requested \(frameRate) fps unavailable, using \(appliedRate)")
         }
@@ -231,6 +265,17 @@ nonisolated final class CameraPipeline: NSObject, @unchecked Sendable,
 
         else {
             consumers.forEach { $0.consumeAudio(sampleBuffer) }
+        }
+    }
+}
+
+// MARK: - AVFoundation mapping
+
+nonisolated private extension CameraPosition {
+    var devicePosition: AVCaptureDevice.Position {
+        switch self {
+        case .back: return .back
+        case .front: return .front
         }
     }
 }

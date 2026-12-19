@@ -34,6 +34,9 @@ final class SessionStore {
     /// Last user-visible error, cleared on the next successful action
     var errorMessage: String?
 
+    /// True while stopping waits for the last swing to save
+    private(set) var isEndingSession = false
+
     let capture: CaptureControlling
     private let library: SessionStoring
     private let analyzer = SwingAnalyzer()
@@ -73,21 +76,40 @@ final class SessionStore {
 
     // MARK: - Recording
 
-    /// Asks for camera access, starts the camera and opens a new session
-    func startSession() async {
-        guard !isRecording else { return }
+    /// Asks for camera access and starts the preview, without recording
+    ///
+    /// - Note: Called when the record screen appears; does nothing if the camera is already on
+    func openCamera() async {
+        guard capture.state != .running else { return }
 
         guard await capture.requestPermissions() else {
             errorMessage = "Clip needs camera and microphone access to record swings."
             return
         }
 
-        await capture.start(with: settings)
+        await capture.startCamera(with: settings)
 
         if case .failed(let reason) = capture.state {
             errorMessage = reason
-            return
         }
+    }
+
+    /// Turns the camera off when the record screen closes, unless a session is still recording
+    func closeCamera() async {
+        guard !isRecording, !isEndingSession else { return }
+        await capture.stopCamera()
+    }
+
+    /// Opens a new session and starts detecting swings on the running camera
+    func startSession() async {
+        guard !isRecording, !isEndingSession else { return }
+
+        if capture.state != .running {
+            await openCamera()
+            guard capture.state == .running else { return }
+        }
+
+        capture.startDetecting()
 
         let session = Session(settings: settings)
         sessions.insert(session, at: 0)
@@ -97,13 +119,19 @@ final class SessionStore {
         errorMessage = nil
     }
 
-    /// Stops the camera and closes the active session
+    /// Stops detecting and closes the active session; the camera stays on for the next one
     ///
-    /// - Note: A session with no swings is deleted instead of saved
+    /// - Note: Waits for a swing that was just hit to finish saving. A session with no swings is deleted instead of saved
     func endSession() async {
-        guard let index = activeIndex else { return }
+        guard activeSessionID != nil, !isEndingSession else { return }
 
-        await capture.stop()
+        isEndingSession = true
+        defer { isEndingSession = false }
+
+        await capture.stopDetecting()
+
+        // Look the session up again: swings may have been added while the last one saved
+        guard let index = activeIndex else { return }
 
         sessions[index].endedAt = Date()
         let session = sessions[index]
@@ -194,13 +222,17 @@ final class SessionStore {
         persist(sessions[sessionIndex])
     }
 
-    /// Changes frame rate, applying it live if the camera is running
+    /// Changes frame rate, applying it live if the camera is on
     func setFrameRate(_ frameRate: FrameRate) async {
         preferences.captureSettings.frameRate = frameRate
+        await capture.setFrameRate(frameRate)
+    }
 
-        if isRecording {
-            await capture.setFrameRate(frameRate)
-        }
+    /// Switches between the back and front camera, live if the camera is on
+    func flipCamera() async {
+        let position = preferences.captureSettings.camera.flipped
+        preferences.captureSettings.camera = position
+        await capture.setCamera(position)
     }
 
     /// Sets the club stamped on swings from now on

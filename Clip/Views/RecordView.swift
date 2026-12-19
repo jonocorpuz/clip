@@ -19,6 +19,7 @@ struct RecordView: View {
         static let stopSize: CGFloat = 78
         static let ringWidth: CGFloat = 4
         static let stopInset: CGFloat = 24
+        static let recordInset: CGFloat = 8
         static let stopRadius: CGFloat = 8
         static let sideSize: CGFloat = 52
         static let sideRadius: CGFloat = 18
@@ -51,6 +52,12 @@ struct RecordView: View {
             SwingGlow(trigger: store.capture.lastRecognizedSwing)
         }
         .statusBarHidden()
+        .task {
+            await store.openCamera()
+        }
+        .onDisappear {
+            Task { await store.closeCamera() }
+        }
         .sensoryFeedback(.success, trigger: store.capture.lastRecognizedSwing)
     }
 
@@ -59,6 +66,12 @@ struct RecordView: View {
     private var topBar: some View {
         HStack(spacing: 8) {
             frameRateMenu
+            Spacer()
+
+            if let session = store.activeSession {
+                recordingTimer(since: session.startedAt)
+            }
+
             Spacer()
             clubMenu
         }
@@ -85,6 +98,24 @@ struct RecordView: View {
                     .font(.system(.footnote, design: .monospaced, weight: .bold))
             }
         }
+    }
+
+    /// Red dot and elapsed time, shown only while a session records
+    private func recordingTimer(since start: Date) -> some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(.red)
+                .frame(width: 8, height: 8)
+
+            Text(start, style: .timer)
+                .monospacedDigit()
+        }
+        .font(.system(.footnote, design: .rounded, weight: .bold))
+        .foregroundStyle(.white)
+        .padding(.horizontal, Const.menuPadding)
+        .padding(.vertical, Const.menuVerticalPadding)
+        .background(.black.opacity(0.5), in: Capsule())
+        .transition(.opacity)
     }
 
     /// Picks the club the next swings are tagged with
@@ -171,46 +202,70 @@ struct RecordView: View {
 
     private var bottomBar: some View {
         ZStack {
-            stopButton
+            recordButton
 
             HStack {
-                minimiseButton
+                sideButton(systemImage: "chevron.down", label: "Close camera") {
+                    dismiss()
+                }
+
                 Spacer()
+
+                sideButton(systemImage: "arrow.triangle.2.circlepath.camera", label: "Flip camera") {
+                    Task { await store.flipCamera() }
+                }
+                .disabled(store.isEndingSession)
             }
         }
     }
 
-    /// Ends the session and returns to Home
-    private var stopButton: some View {
-        Button {
+    /// Starts a session, or stops the one recording; the screen stays open either way
+    private var recordButton: some View {
+        let isRecording = store.isRecording
+
+        return Button {
             Task {
-                await store.endSession()
-                dismiss()
+                if isRecording {
+                    await store.endSession()
+                }
+
+                else {
+                    await store.startSession()
+                }
             }
         } label: {
             ZStack {
                 Circle().stroke(.white, lineWidth: Const.ringWidth)
-                RoundedRectangle(cornerRadius: Const.stopRadius, style: .continuous)
+
+                // A coral dot to record that morphs into a coral square to stop
+                RoundedRectangle(cornerRadius: isRecording ? Const.stopRadius : Const.stopSize, style: .continuous)
                     .fill(Color.clipCoral)
-                    .padding(Const.stopInset)
+                    .padding(isRecording ? Const.stopInset : Const.recordInset)
+
+                if store.isEndingSession {
+                    ProgressView()
+                        .tint(.white)
+                }
             }
             .frame(width: Const.stopSize, height: Const.stopSize)
+            .animation(.spring(duration: 0.3), value: isRecording)
         }
         .buttonStyle(PressScaleStyle())
-        .accessibilityLabel("Stop session")
+        .disabled(store.isEndingSession || store.capture.state != .running)
+        .accessibilityLabel(isRecording ? "Stop recording" : "Start recording")
     }
 
-    /// Hides the camera but keeps the session recording
-    private var minimiseButton: some View {
-        Button { dismiss() } label: {
-            Image(systemName: "chevron.down")
+    /// Coral icon on an ink rounded square, used for the buttons either side of record
+    private func sideButton(systemImage: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
                 .font(.system(size: 20, weight: .bold))
                 .foregroundStyle(Color.clipCoral)
                 .frame(width: Const.sideSize, height: Const.sideSize)
                 .background(Color.clipInk, in: RoundedRectangle(cornerRadius: Const.sideRadius, style: .continuous))
         }
         .buttonStyle(PressScaleStyle())
-        .accessibilityLabel("Minimise")
+        .accessibilityLabel(label)
     }
 }
 
