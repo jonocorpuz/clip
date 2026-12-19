@@ -21,6 +21,9 @@ struct SwingThumbnail: View {
         static let radius: CGFloat = 22
         static let stillFraction = 0.4
         static let maxSize = CGSize(width: 600, height: 600)
+        static let chipPadding = CGSize(width: 8, height: 4)
+        static let chipOpacity = 0.6
+        static let chipInset: CGFloat = 8
     }
 
     var body: some View {
@@ -29,6 +32,7 @@ struct SwingThumbnail: View {
                 .aspectRatio(3.0 / 4.0, contentMode: .fit)
                 .frame(maxWidth: .infinity)
                 .clipped()
+                .overlay(alignment: .topLeading) { clubChip }
 
             HStack {
                 Text(swing.recordedAt.timeLabel)
@@ -65,6 +69,20 @@ struct SwingThumbnail: View {
                     .font(.largeTitle)
                     .foregroundStyle(Color.clipSubtle)
             }
+        }
+    }
+
+    /// Short club label on a dark translucent capsule, shown only when a club was chosen
+    @ViewBuilder
+    private var clubChip: some View {
+        if let club = swing.club {
+            Text(club.shortLabel)
+                .font(.system(.caption, design: .rounded, weight: .bold))
+                .foregroundStyle(Color.white)
+                .padding(.horizontal, Const.chipPadding.width)
+                .padding(.vertical, Const.chipPadding.height)
+                .background(Color.clipInk.opacity(Const.chipOpacity), in: Capsule())
+                .padding(Const.chipInset)
         }
     }
 

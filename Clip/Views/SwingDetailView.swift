@@ -6,6 +6,7 @@
 //
 
 import AVKit
+import Combine
 import SwiftUI
 
 /// Looping playback of one swing with its P1 to P10 strip
@@ -16,6 +17,9 @@ struct SwingDetailView: View {
 
     @State private var player: AVQueuePlayer?
     @State private var looper: AVPlayerLooper?
+
+    /// The position whose still was last tapped; cleared when playback resumes
+    @State private var selected: SwingPosition?
 
     private struct Const {
         static let radius: CGFloat = 24
@@ -36,12 +40,17 @@ struct SwingDetailView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 10) {
+                    infoRow
+
                     Text("Positions")
                         .font(.system(.headline, design: .rounded, weight: .bold))
                         .foregroundStyle(Color.clipInk)
                         .padding(.horizontal)
 
-                    PositionStrip(positions: swing.positions, onSelect: seek)
+                    PositionStillsStrip(clipURL: store.clipURL(for: swing, in: session),
+                                        positions: swing.positions,
+                                        selected: selected,
+                                        onSelect: select)
                 }
             }
             .padding(.vertical)
@@ -51,6 +60,23 @@ struct SwingDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear(perform: startPlayback)
         .onDisappear { player?.pause() }
+        .task(id: player.map(ObjectIdentifier.init)) {
+            await clearSelectionWhenPlaying()
+        }
+    }
+
+    // MARK: - Subviews
+
+    /// Club used and time recorded, in muted text
+    private var infoRow: some View {
+        HStack {
+            Text(swing.club?.name ?? "No club")
+            Spacer()
+            Text(swing.recordedAt.timeLabel)
+        }
+        .font(.system(.subheadline, design: .rounded, weight: .medium))
+        .foregroundStyle(Color.clipSubtle)
+        .padding(.horizontal)
     }
 
     // MARK: - Playback
@@ -68,8 +94,18 @@ struct SwingDetailView: View {
         queue.play()
     }
 
-    /// Jumps to a checkpoint and pauses so the frame can be studied
-    private func seek(to time: Double) {
+    /// Watches the player and drops the selection as soon as playback resumes
+    private func clearSelectionWhenPlaying() async {
+        guard let player else { return }
+
+        for await status in player.publisher(for: \.timeControlStatus).values where status == .playing {
+            selected = nil
+        }
+    }
+
+    /// Jumps to a checkpoint, marks it selected and pauses so the frame can be studied
+    private func select(_ position: SwingPosition, at time: Double) {
+        selected = position
         player?.pause()
         player?.seek(to: CMTime(seconds: time, preferredTimescale: Const.timescale),
                      toleranceBefore: .zero,
