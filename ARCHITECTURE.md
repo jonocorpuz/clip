@@ -1,162 +1,110 @@
-# System Architecture & Technical Design
+# Clip: Architecture
 
-This document outlines the architectural blueprint, module boundaries, data flows, and design principles for this application.
-
-See also: GEMINI.md, CLAUDE.md, HANDOFF.md.
+Clip runs on an iPhone on a tripod at a driving-range bay, filming down-the-line. It records continuously,
+detects each swing, keeps only that swing's clip, and finds stills for P1–P10. Each swing appears in
+the gallery a few seconds after the shot.
 
 ---
 
-## 1. High-Level System Architecture
+## 1. Design Constraints
 
-The system is designed for **high velocity, rapid verification, and rock-solid reliability**. It cleanly separates the React client interface, the backend orchestration engine, modular capability capsules, and data persistence.
+| Constraint | Consequence |
+| :--- | :--- |
+| Lightweight | Only cheap work runs on every frame. Heavy analysis runs once per swing, on ~2 s of frames. |
+| Driving range | The impact sound alone can't trigger a save, because neighbours' shots sound the same. The golfer in frame must confirm it. |
+| Down-the-line view | The lead arm is hidden behind the body, so body pose alone can't find every P position. A learned event model handles it. |
+| Swings only | No full-session file. A rolling buffer on disk; swing windows are kept and everything else is deleted. |
+| Review between shots | Detection runs live; P-position analysis runs in the background, one swing at a time. |
+
+---
+
+## 2. Pipeline
 
 ```mermaid
-flowchart TD
-    subgraph ClientLayer ["React Client Interface (project/frontend)"]
-        UI["React 19 / Vite / Next.js\nTailwind CSS + Lucide Icons"]
-        State["State Management & Hooks\n(Context / Zustand / TanStack Query)"]
-        UI --- State
-    end
-
-    subgraph CoreEngine ["Core Backend & Orchestration (project/backend)"]
-        API["API Router & Endpoints\n(FastAPI / Express / Next.js API)"]
-        Orchestrator["Agent Orchestration Engine\n(LangGraph / AI SDK / Custom Loop)"]
-        ToolManager["Tool Registry & Execution Manager"]
-    end
-
-    subgraph CapsuleUnits ["Capsules & Subroutines (capsules/)"]
-        C1["Capsule A: Parsing / Ingestion"]
-        C2["Capsule B: Reasoning & Plan Extraction"]
-        C3["Capsule C: Action Synthesis & Code Exec"]
-    end
-
-    subgraph ExternalServices ["External Services & LLMs"]
-        LLM["LLM Providers\n(Gemini 2.5 Flash/Pro, Claude, OpenAI)"]
-        Search["Web & Retrieval Tools\n(Tavily, Firecrawl, Exa)"]
-        DB["Data Layer\n(SQLite / Postgres / Vector Store)"]
-    end
-
-    UI -->|HTTP / SSE / WebSocket| API
-    API --> Orchestrator
-    Orchestrator --> ToolManager
-    ToolManager --> CapsuleUnits
-    Orchestrator --> LLM
-    ToolManager --> Search
-    ToolManager --> DB
-    CapsuleUnits --> LLM
+flowchart LR
+    Cam["CaptureService\n1080p 240fps + audio"] --> Ring["RollingRecorder\n~2 s segment files on disk"]
+    Cam -->|"every ~16th frame, downscaled"| Pose["PoseTracker\nVision body pose ~15 fps"]
+    Cam -->|audio| Onset["ImpactListener\ntransient detector"]
+    Pose --> Detector["SwingDetector\nstate machine"]
+    Onset --> Detector
+    Detector -->|"swing window (t0...t1, impact time)"| Ring
+    Ring -->|"clip.mov"| Analyzer["SwingAnalyzer\n(background, per swing)"]
+    Analyzer --> Store["SessionStore\nswings + P1–P10 stills"]
+    Store --> UI["Gallery UI"]
 ```
+
+### 2.1 Capture: `CaptureService`
+- `AVCaptureSession` with the back wide camera at 1080p, 240 fps, HEVC, plus the microphone.
+- Exposure is biased towards a short shutter (≤ 1/1000 s outdoors) so the club isn't a blur. Focus and exposure lock once the golfer is set up.
+- Video and audio share the session clock, so the impact time from audio lines up with video frames to well under 1 ms.
+
+### 2.2 Rolling buffer: `RollingRecorder`
+- `AVAssetWriter` writes short segments (~2 s) to a temp folder and keeps only the last ~10 s.
+- When a swing is confirmed, it keeps the segments that cover `[impact − 3 s, impact + 2 s]`, exports them as one clip, and deletes the rest.
+- Memory use stays flat. Disk use is ~5 MB per kept swing plus the small buffer.
+
+### 2.3 Live swing detection: `SwingDetector`
+Two cheap signals, both required:
+
+1. **Impact candidate** (`ImpactListener`): a sharp broadband transient in the mic signal. This is cheap and very precise in time.
+2. **Golfer confirmation** (`PoseTracker`): `VNDetectHumanBodyPoseRequest` on downscaled frames at ~15 fps.
+   In the ~2 s before the impact candidate, the golfer's wrists must show a swing: still at address → rise above the
+   shoulders → fall fast back through the address zone.
+
+A transient with no matching motion is a neighbour's shot and gets ignored. Motion with no transient is a practice
+swing; an optional setting can still keep those, using the lowest-hands moment as a guess at impact.
+
+### 2.4 P-position analysis: `SwingAnalyzer`
+This runs once per kept clip, in the background.
+
+| Position | Description | Source |
+| :--- | :--- | :--- |
+| P1 | Address | Pose: last still frame before the hands move |
+| P2 | Shaft parallel, backswing | Event model ("toe-up") |
+| P3 | Lead arm parallel, backswing | Event model ("mid-backswing") |
+| P4 | Top | Event model + pose (hands at their highest, direction reverses) |
+| P5 | Lead arm parallel, downswing | Event model ("mid-downswing") |
+| P6 | Shaft parallel, downswing | Interpolated P5 → P7 (refine later) |
+| P7 | Impact | Audio transient (exact) |
+| P8 | Shaft parallel, follow-through | Event model ("mid-follow-through") |
+| P9 | Trail arm parallel, follow-through | Interpolated P8 → P10 (refine later) |
+| P10 | Finish | Pose: motion settles |
+
+**Event model.** A Core ML port of SwingNet from the GolfDB research dataset (MobileNetV2 + bidirectional LSTM,
+8 swing events). It was trained on both face-on and down-the-line video, and it runs on ~64 small frames per
+swing, which is trivial for the Neural Engine. GolfDB's licence is non-commercial, which is fine for a personal app.
+
+**Fallback.** Until the model is ported, P1, P4, P7 and P10 come from pose and audio alone, and the
+others are interpolated by time. That gives a working gallery from day one.
 
 ---
 
-## 2. Directory Layout & Module Responsibilities
+## 3. Code Layout
 
 ```text
-workspace/
-├── project/              # Primary production codebase
-│   ├── src/              # Application source code
-│   │   ├── components/   # Modular React UI components
-│   │   ├── hooks/        # React custom hooks for state & data fetching
-│   │   ├── api/          # Route handlers & endpoints
-│   │   ├── agent/        # Prompts, agent chains, tool definitions
-│   │   └── types/        # TypeScript interfaces & domain models
-│   └── tests/            # Smoke tests & validation scripts
-│
-├── capsules/             # Isolated, self-contained functional modules / micro-tools
-│   └── README.md         # Capsule registry and contract specs
-│
-├── .claude/              # Claude Code configuration & skills
-│   └── skills/           # Agent workflows, runbooks, and engineering playbooks
-│       ├── rapid-sprint/     # Scope management and sprint velocity
-│       ├── release-readiness/# Smoke testing, seed fixtures, and walkthrough verification
-│       └── capsule-builder/  # Pattern for creating modular capsules
-│
-├── .agents/              # Antigravity agent configuration
-│   └── rules/            # Antigravity rule triggers & operational policies
-│       └── capsule-guidelines.md # Standards for building modular capsules
-│
-├── ARCHITECTURE.md       # System design and component map (this file)
-├── GEMINI.md             # Antigravity / Gemini agent rules and guidelines
-├── CLAUDE.md             # Claude Code memory and instructions
-├── HANDOFF.md            # Live status board, milestone checklist, blockers
-├── .env                  # Local secrets and API keys (git-ignored)
-├── .env.example          # Environment variable template
-├── .gitignore            # Git exclusion rules
-└── .claudeignore         # Claude context reduction rules
+Clip/
+├── App/          ClipApp, ContentView
+├── Models/       Swing, SwingPosition (P1–P10 enum), Session
+├── Services/     CaptureService, RollingRecorder, ImpactListener, PoseTracker,
+│                 SwingDetector, SwingAnalyzer, ClipLibrary (persistence)
+├── Views/        RecordView, GalleryView, SwingDetailView
+└── Components/   PositionStrip, Color+Extensions
 ```
 
 ---
 
-## 3. Data & Interaction Flow
+## 4. Build Order (thin slices)
 
-```mermaid
-sequenceDiagram
-    autonumber
-    actor User as User
-    participant React as React UI
-    participant API as API Handler
-    participant Agent as Agent / Orchestrator
-    participant Capsule as Functional Capsule
-    participant LLM as Gemini / LLM API
-    participant Cache as Mock / Cache Layer
-
-    User->>React: Submit prompt / action
-    React->>API: POST /api/agent/run
-    API->>Agent: Initialize run context
-
-    alt Offline / Fast Verification Mode Enabled
-        Agent->>Cache: Retrieve cached fixture
-        Cache-->>Agent: Fixture data
-    else Live Inference
-        Agent->>LLM: Stream prompt + tool definitions
-        LLM-->>Agent: Tool call requested
-        Agent->>Capsule: Invoke capsule subroutine
-        Capsule-->>Agent: Subroutine output
-        Agent->>LLM: Stream tool output
-        LLM-->>Agent: Final synthesized response
-    end
-
-    Agent-->>API: Stream tokens & status updates
-    API-->>React: Server-Sent Events (SSE)
-    React-->>User: Optimistic render & progressive streaming UI
-```
+1. **Capture + rolling buffer.** Record at 240 fps into segments; a manual "keep last 5 s" button saves a clip.
+2. **Impact listener.** Hitting a ball saves a clip automatically (no confirmation yet; test somewhere quiet).
+3. **Pose confirmation.** Add `PoseTracker`, so a neighbour's shot no longer saves a clip.
+4. **Gallery.** List of swings, clip playback, and the P1/P4/P7/P10 stills from the fallback.
+5. **Event model.** Convert SwingNet to Core ML; fill in P2, P3, P5, P8; refine P6 and P9.
 
 ---
 
-## 4. Technology Stack Strategy
+## 5. Open Questions
 
-| Layer | Technology Choice | Rationale |
-| :--- | :--- | :--- |
-| **Frontend UI** | **React** + TypeScript + Tailwind CSS | Component reusability, rich ecosystem, instant visual polish. |
-| **State / Fetching**| TanStack Query / React Context | Smooth cache management, clean loading/error state handling. |
-| **Backend / API** | Python (FastAPI) or Node.js (Next.js/Express) | Async streaming support, strong agent tooling. |
-| **Primary LLM** | Google Gemini 2.5 Flash / Pro | Generous context window, ultra-low latency, multimodal. |
-| **Database** | SQLite / DuckDB or PostgreSQL | Zero-friction local setup, portable, fast queries. |
-| **Tools & Search** | Tavily / Firecrawl / Exa | High accuracy web search and extraction APIs. |
-
----
-
-## 5. Resiliency & Failure Defense
-
-In production or live walkthroughs, external APIs can experience network latency or rate-limiting. The architecture implements these safeguards:
-
-1. **Dual Mode (Live vs Mock Fixtures):**
-   - Toggleable via `MOCK_LLM_RESPONSES=true` in `.env`.
-   - Allows recording successful agent trajectories into static JSON fixtures for deterministic verification and offline operation.
-2. **Defensive Timeouts & Graceful UI Fallbacks:**
-   - Strict 15-second timeouts on external LLM calls.
-   - React components render friendly fallback messages and retry options instead of unhandled crashes.
-3. **Deterministic Seed State:**
-   - Booting with `AUTO_SEED_DATA=true` preloads realistic sample data, ensuring the React UI is instantly interactive.
-
----
-
-## 6. Development & Milestone Protocol
-
-- **Phase 1: Foundation & Core Loop**
-  - Scaffold React application and API service; establish single-command dev environment and verify basic data flow.
-- **Phase 2: Core Capability & Capsules**
-  - Build primary business logic, agent orchestration, and standalone capabilities in `capsules/`.
-- **Phase 3: React UI Polish & Error Boundaries**
-  - Refine React UX with responsive layouts, streaming indicators, and robust error recovery.
-- **Phase 4: Release Verification & Walkthrough**
-  - Run end-to-end smoke tests, verify clean boots, and confirm walkthrough readiness.
+- Right- or left-handed, or should handedness be auto-detected from pose?
+- Is 240 fps worth it under range lighting, or is 120 fps (brighter image, half the storage) enough?
+- Should the gallery persist across sessions (Photos library or app storage)?
