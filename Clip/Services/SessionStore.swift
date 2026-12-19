@@ -26,28 +26,27 @@ final class SessionStore {
     /// Session currently recording, if any
     private(set) var activeSessionID: UUID?
 
-    /// Settings used the next time recording starts
-    var settings = CaptureSettings()
+    /// Frame rate and club, remembered between launches
+    private(set) var preferences: RecordingPreferences {
+        didSet { savePreferences() }
+    }
 
     /// Last user-visible error, cleared on the next successful action
     var errorMessage: String?
-
-    /// True while a clip is being cut from the buffer
-    private(set) var isSavingClip = false
 
     let capture: CaptureControlling
     private let library: SessionStoring
     private let analyzer = SwingAnalyzer()
     private let logger = Logger(subsystem: "Clip", category: "SessionStore")
 
-    private struct ClipConst {
-        /// Length of a manually kept clip, in seconds
-        static let manualKeepSeconds: Double = 5
+    private struct StoreConst {
+        static let preferencesKey = "recordingPreferences"
     }
 
     init(capture: CaptureControlling, library: SessionStoring) {
         self.capture = capture
         self.library = library
+        self.preferences = Self.loadPreferences()
         loadSessions()
         listenForDetectedSwings()
     }
@@ -64,6 +63,11 @@ final class SessionStore {
 
     var isRecording: Bool {
         return activeSessionID != nil
+    }
+
+    /// Camera setup for the next (or current) session
+    var settings: CaptureSettings {
+        return preferences.captureSettings
     }
 
     // MARK: - Recording
@@ -113,25 +117,6 @@ final class SessionStore {
         }
     }
 
-    /// Keeps the last few seconds of footage as a swing in the active session
-    func keepRecentSwing() async {
-        guard let sessionID = activeSessionID, !isSavingClip else { return }
-
-        isSavingClip = true
-        defer { isSavingClip = false }
-
-        do {
-            let clip = try await capture.keepRecent(seconds: ClipConst.manualKeepSeconds)
-            try add(clip, to: sessionID)
-            errorMessage = nil
-        }
-
-        catch {
-            logger.error("Keeping swing failed: \(error.localizedDescription)")
-            errorMessage = "Couldn't save that swing."
-        }
-    }
-
     /// Adds every automatically detected swing to the session that's recording
     ///
     /// - Note: Runs for the store's lifetime; clips arriving with no active session are discarded
@@ -157,7 +142,8 @@ final class SessionStore {
 
     /// Moves a clip into the library, appends it to the session as a new swing, and starts its analysis
     private func add(_ clip: CapturedClip, to sessionID: UUID) throws {
-        let swing = try library.importClip(clip, into: sessionID)
+        var swing = try library.importClip(clip, into: sessionID)
+        swing.club = preferences.club
 
         guard let index = sessions.firstIndex(where: { $0.id == sessionID }) else { return }
         sessions[index].swings.append(swing)
@@ -206,14 +192,28 @@ final class SessionStore {
 
     /// Changes frame rate, applying it live if the camera is running
     func setFrameRate(_ frameRate: FrameRate) async {
-        settings.frameRate = frameRate
+        preferences.captureSettings.frameRate = frameRate
 
         if isRecording {
             await capture.setFrameRate(frameRate)
         }
     }
 
+    /// Sets the club stamped on swings from now on
+    func selectClub(_ club: Club?) {
+        preferences.club = club
+    }
+
     // MARK: - Library
+
+    /// Renames a session; a blank name restores its default
+    func renameSession(_ sessionID: UUID, to name: String) {
+        guard let index = sessions.firstIndex(where: { $0.id == sessionID }) else { return }
+
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        sessions[index].name = trimmed.isEmpty ? Session.defaultName(for: sessions[index].startedAt) : trimmed
+        persist(sessions[index])
+    }
 
     func clipURL(for swing: Swing, in session: Session) -> URL {
         return library.clipURL(for: swing, in: session.id)
@@ -257,5 +257,22 @@ final class SessionStore {
     private var activeIndex: Int? {
         guard let activeSessionID else { return nil }
         return sessions.firstIndex { $0.id == activeSessionID }
+    }
+
+    // MARK: - Preferences
+
+    private static func loadPreferences() -> RecordingPreferences {
+        guard let data = UserDefaults.standard.data(forKey: StoreConst.preferencesKey),
+              let saved = try? JSONDecoder().decode(RecordingPreferences.self, from: data)
+        else {
+            return RecordingPreferences()
+        }
+
+        return saved
+    }
+
+    private func savePreferences() {
+        guard let data = try? JSONEncoder().encode(preferences) else { return }
+        UserDefaults.standard.set(data, forKey: StoreConst.preferencesKey)
     }
 }

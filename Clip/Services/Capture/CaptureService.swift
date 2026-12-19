@@ -116,15 +116,6 @@ final class CaptureService: CaptureControlling {
         }
     }
 
-    func keepRecent(seconds: Double) async throws -> CapturedClip {
-        guard let recorder
-        else {
-            throw RollingRecorder.RecorderError.noFootage
-        }
-
-        return try await recorder.export(.lastSeconds(seconds), frameRate: settings.frameRate)
-    }
-
     // MARK: - Helpers
 
     /// Starts a fresh rolling buffer and swing monitor and connects both to the camera feed
@@ -163,7 +154,7 @@ final class CaptureService: CaptureControlling {
         }
 
         do {
-            var clip = try await recorder.export(.range(start: start, end: end), frameRate: settings.frameRate)
+            var clip = try await recorder.export(from: start, to: end, frameRate: settings.frameRate)
             clip.impactOffset = swing.impactTime - clip.startTime
             clipContinuation.yield(clip)
         }

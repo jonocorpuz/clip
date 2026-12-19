@@ -87,7 +87,7 @@ struct ImpactListenerTests {
 
     /// Wraps mono Float32 samples in a `CMSampleBuffer`, as the microphone would deliver them
     private func sampleBuffer(_ samples: [Float], startingAt time: Double) throws -> CMSampleBuffer {
-        var format = AudioStreamBasicDescription(
+        let format = AudioStreamBasicDescription(
             mSampleRate: AudioConst.sampleRate,
             mFormatID: kAudioFormatLinearPCM,
             mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,

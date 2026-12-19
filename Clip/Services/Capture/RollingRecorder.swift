@@ -140,15 +140,6 @@ nonisolated final class RollingRecorder: SampleBufferConsumer, @unchecked Sendab
 
     // MARK: - Export
 
-    /// Which part of the buffer to cut into a clip
-    enum ClipWindow {
-        /// The newest footage, this many seconds long
-        case lastSeconds(Double)
-
-        /// An exact span on the capture clock, in seconds
-        case range(start: Double, end: Double)
-    }
-
     /// Everything an export needs to know about the buffer at one instant
     private struct BufferSnapshot {
         let segments: [Segment]
@@ -156,13 +147,14 @@ nonisolated final class RollingRecorder: SampleBufferConsumer, @unchecked Sendab
         let newestWallClock: Date
     }
 
-    /// Cuts part of the buffer into one new movie file, without re-encoding
+    /// Cuts a span of the buffer into one new movie file, without re-encoding
     ///
     /// - Parameters:
-    ///   - window: The footage to keep. Clamped to what the buffer still holds
+    ///   - startTime: Start of the span on the capture clock, in seconds
+    ///   - endTime: End of the span on the capture clock. Both ends are clamped to what the buffer still holds
     ///   - frameRate: Frame rate to record on the returned clip
-    /// - Throws: `RecorderError.noFootage` if the buffer holds nothing in the window
-    func export(_ window: ClipWindow, frameRate: FrameRate) async throws -> CapturedClip {
+    /// - Throws: `RecorderError.noFootage` if the buffer holds nothing in the span
+    func export(from startTime: Double, to endTime: Double, frameRate: FrameRate) async throws -> CapturedClip {
         let snapshot = await takeSnapshot()
 
         defer {
@@ -176,9 +168,8 @@ nonisolated final class RollingRecorder: SampleBufferConsumer, @unchecked Sendab
             throw RecorderError.noFootage
         }
 
-        let (requestedStart, requestedEnd) = resolve(window, newestEnd: newest.endPTS)
-        let start = max(requestedStart, oldest.startPTS)
-        let end = min(requestedEnd, newest.endPTS)
+        let start = max(time(startTime), oldest.startPTS)
+        let end = min(time(endTime), newest.endPTS)
         let wanted = snapshot.segments.filter { $0.endPTS > start && $0.startPTS < end }
 
         guard let first = wanted.first, end > start
@@ -216,17 +207,6 @@ nonisolated final class RollingRecorder: SampleBufferConsumer, @unchecked Sendab
             recordedAt: snapshot.newestWallClock.addingTimeInterval(-secondsBeforeNewest),
             startTime: start.seconds
         )
-    }
-
-    /// Turns a window into start and end times on the capture clock
-    private func resolve(_ window: ClipWindow, newestEnd: CMTime) -> (CMTime, CMTime) {
-        switch window {
-        case .lastSeconds(let seconds):
-            return (newestEnd - time(seconds), newestEnd)
-
-        case .range(let start, let end):
-            return (time(start), time(end))
-        }
     }
 
     /// Joins segment files end to end into one composition

@@ -34,14 +34,6 @@ final class MockCapture: CaptureControlling {
     func setFrameRate(_ frameRate: FrameRate) async {
         settings.frameRate = frameRate
     }
-
-    func keepRecent(seconds: Double) async throws -> CapturedClip {
-        return CapturedClip(fileURL: URL(fileURLWithPath: "/dev/null"),
-                            duration: seconds,
-                            frameRate: settings.frameRate,
-                            recordedAt: Date(),
-                            startTime: 0)
-    }
 }
 
 /// In-memory library for previews, seeded with sample sessions
@@ -51,11 +43,12 @@ final class MockLibrary: SessionStoring {
     static let sampleSessions: [Session] = {
         let now = Date()
 
-        func swing(minutesAgo: Double, positions: [SwingPosition: Double] = [:]) -> Swing {
+        func swing(minutesAgo: Double, club: Club? = .sevenIron, positions: [SwingPosition: Double] = [:]) -> Swing {
             return Swing(clipFileName: "\(UUID().uuidString).mov",
                          recordedAt: now.addingTimeInterval(-minutesAgo * 60),
                          duration: 5,
                          frameRate: .fps120,
+                         club: club,
                          impactTime: 2.4,
                          positions: positions)
         }
@@ -63,16 +56,19 @@ final class MockLibrary: SessionStoring {
         let full: [SwingPosition: Double] = [.p1: 0.4, .p2: 0.9, .p3: 1.3, .p4: 1.7, .p5: 2.0,
                                              .p6: 2.2, .p7: 2.4, .p8: 2.6, .p9: 2.9, .p10: 3.4]
 
-        let active = Session(startedAt: now.addingTimeInterval(-1123),
-                             swings: [swing(minutesAgo: 10), swing(minutesAgo: 4)])
+        let active = Session(name: "Wedge Ladder",
+                             startedAt: now.addingTimeInterval(-1123),
+                             swings: [swing(minutesAgo: 10, club: .pitchingWedge), swing(minutesAgo: 4, club: .sandWedge)])
 
-        let earlier = Session(startedAt: now.addingTimeInterval(-86_400 * 2),
+        let earlier = Session(name: "Driver Work",
+                              startedAt: now.addingTimeInterval(-86_400 * 2),
                               endedAt: now.addingTimeInterval(-86_400 * 2 + 2400),
-                              swings: [swing(minutesAgo: 2900, positions: full),
-                                       swing(minutesAgo: 2890),
-                                       swing(minutesAgo: 2880, positions: full)])
+                              swings: [swing(minutesAgo: 2900, club: .driver, positions: full),
+                                       swing(minutesAgo: 2890, club: .driver),
+                                       swing(minutesAgo: 2880, club: .driver, positions: full)])
 
-        let oldest = Session(startedAt: now.addingTimeInterval(-86_400 * 9),
+        let oldest = Session(name: "Sunday Range",
+                             startedAt: now.addingTimeInterval(-86_400 * 9),
                              endedAt: now.addingTimeInterval(-86_400 * 9 + 1500),
                              settings: CaptureSettings(frameRate: .fps240),
                              swings: [swing(minutesAgo: 12_900)])

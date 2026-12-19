@@ -45,9 +45,4 @@ protocol CaptureControlling: AnyObject {
 
     /// Switches frame rate while running; the rolling buffer restarts
     func setFrameRate(_ frameRate: FrameRate) async
-
-    /// Cuts the most recent `seconds` of video and audio out of the rolling buffer into one file
-    ///
-    /// - Throws: If the buffer holds no footage yet or the export fails
-    func keepRecent(seconds: Double) async throws -> CapturedClip
 }

@@ -7,40 +7,41 @@
 
 import SwiftUI
 
-/// Large rounded card summarising one session on Home
+/// Minimal white card for one session on Home: name, time and swing count, then date
 struct SessionCard: View {
     let session: Session
 
     private struct Const {
         static let radius: CGFloat = 28
         static let padding: CGFloat = 22
+        static let badgeDotSize: CGFloat = 8
+    }
+
+    private var swingLabel: String {
+        let count = session.swings.count
+        return "\(count) \(count == 1 ? "swing" : "swings")"
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Range session")
-                        .font(.system(.title2, design: .rounded, weight: .bold))
-                        .foregroundStyle(Color.clipInk)
-                    Text("\(session.startedAt.timeLabel) · \(session.settings.frameRate.label)")
-                        .font(.system(.subheadline, design: .rounded))
-                        .foregroundStyle(Color.clipSubtle)
-                }
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(session.name)
+                    .font(.system(.title3, design: .rounded, weight: .bold))
+                    .foregroundStyle(Color.clipInk)
 
-                Spacer()
+                Text("\(session.startedAt.timeLabel) · \(swingLabel)")
+                    .font(.system(.subheadline, design: .rounded))
+                    .foregroundStyle(Color.clipSubtle)
 
-                if session.isActive {
-                    recordingBadge
-                }
+                Text(session.startedAt.dottedLabel)
+                    .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                    .foregroundStyle(Color.clipCoral)
             }
 
-            HStack {
-                figure(symbol: "calendar", text: session.startedAt.dottedLabel)
-                Spacer()
-                figure(symbol: "clock", text: session.duration.clockLabel)
-                Spacer()
-                figure(symbol: "figure.golf", text: "\(session.swings.count)")
+            Spacer()
+
+            if session.isActive {
+                recordingBadge
             }
         }
         .padding(Const.padding)
@@ -52,7 +53,7 @@ struct SessionCard: View {
 
     private var recordingBadge: some View {
         HStack(spacing: 6) {
-            Circle().fill(.red).frame(width: 8, height: 8)
+            Circle().fill(.red).frame(width: Const.badgeDotSize, height: Const.badgeDotSize)
             Text("Recording")
                 .font(.system(.caption, design: .rounded, weight: .bold))
         }
@@ -60,16 +61,6 @@ struct SessionCard: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .background(Color.clipCoral, in: Capsule())
-    }
-
-    private func figure(symbol: String, text: String) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: symbol)
-                .foregroundStyle(Color.clipCoral)
-            Text(text)
-                .font(.system(.footnote, design: .monospaced, weight: .medium))
-                .foregroundStyle(Color.clipSubtle)
-        }
     }
 }
 
@@ -80,5 +71,5 @@ struct SessionCard: View {
         }
     }
     .padding()
-    .background(Color.clipMist)
+    .background(Color.clipBackground)
 }

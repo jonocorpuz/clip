@@ -37,4 +37,9 @@ extension Color {
     ///
     /// - Note: Matches Hex #6B7378
     static let clipSubtle = Color(red: 107/255, green: 115/255, blue: 120/255)
+
+    /// Calm light grey used behind Home, session detail and settings
+    ///
+    /// - Note: Matches Hex #EEEFF1
+    static let clipBackground = Color(red: 238/255, green: 239/255, blue: 241/255)
 }

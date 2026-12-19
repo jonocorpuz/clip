@@ -13,25 +13,18 @@ struct HomeView: View {
 
     @State private var showRecord = false
     @State private var showSettings = false
+    @State private var renamingSession: Session?
+    @State private var draftName = ""
 
     private struct Const {
-        static let gradientHeight: CGFloat = 380
         static let radius: CGFloat = 28
+        static let logoSize: CGFloat = 30
     }
 
     var body: some View {
         NavigationStack {
             ZStack(alignment: .top) {
-                Color.clipMist.ignoresSafeArea()
-
-                LinearGradient(colors: [.clipCoral, .clipCoralSoft],
-                               startPoint: .topLeading,
-                               endPoint: .bottomTrailing)
-                    .mask(LinearGradient(colors: [.black, .black, .clear],
-                                         startPoint: .top,
-                                         endPoint: .bottom))
-                    .frame(height: Const.gradientHeight)
-                    .ignoresSafeArea(edges: .top)
+                Color.clipBackground.ignoresSafeArea()
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
@@ -65,9 +58,26 @@ struct HomeView: View {
         .fullScreenCover(isPresented: $showRecord) {
             RecordView(store: store)
         }
+        .alert("Rename session", isPresented: isRenaming) {
+            TextField("Name", text: $draftName)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") {
+                if let session = renamingSession {
+                    store.renameSession(session.id, to: draftName)
+                }
+            }
+        }
         .onChange(of: store.isRecording) { _, isRecording in
             showRecord = isRecording
         }
+    }
+
+    /// Bridges the optional session being renamed to the alert's presentation flag
+    private var isRenaming: Binding<Bool> {
+        return Binding(
+            get: { renamingSession != nil },
+            set: { if !$0 { renamingSession = nil } }
+        )
     }
 
     // MARK: - Header
@@ -75,9 +85,7 @@ struct HomeView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack {
-                Label("Clip", systemImage: "flag.fill")
-                    .font(.system(.title3, design: .rounded, weight: .bold))
-                    .foregroundStyle(.white)
+                ClipLogo(size: Const.logoSize)
 
                 Spacer()
 
@@ -94,13 +102,13 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(greeting)
                     .font(.system(.subheadline, design: .rounded, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.9))
+                    .foregroundStyle(Color.clipSubtle)
                 Text("Ready to record your session.")
                     .font(.system(size: 36, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color.clipInk)
                 Text(summary)
                     .font(.system(.footnote, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.85))
+                    .foregroundStyle(Color.clipSubtle)
             }
         }
         .padding(.top, 8)
@@ -132,6 +140,13 @@ struct HomeView: View {
                 }
                 .buttonStyle(.plain)
                 .contextMenu {
+                    Button {
+                        draftName = session.name
+                        renamingSession = session
+                    } label: {
+                        Label("Rename", systemImage: "pencil")
+                    }
+
                     Button(role: .destructive) {
                         store.deleteSession(session)
                     } label: {
@@ -185,8 +200,7 @@ struct HomeView: View {
     private var pill: some View {
         TimelineView(.periodic(from: .now, by: 1)) { _ in
             RecordPill(isRecording: store.isRecording,
-                       elapsed: store.activeSession?.duration ?? 0,
-                       swingCount: store.activeSession?.swings.count ?? 0) {
+                       elapsed: store.activeSession?.duration ?? 0) {
                 if store.isRecording {
                     showRecord = true
                 }

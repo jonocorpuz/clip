@@ -30,12 +30,11 @@ struct SettingsView: View {
             ScrollView {
                 VStack(spacing: 16) {
                     frameRateCard
-                    shutterCard
                     aboutCard
                 }
                 .padding()
             }
-            .background(Color.clipMist)
+            .background(Color.clipBackground)
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -58,15 +57,6 @@ struct SettingsView: View {
                 }
             }
             .pickerStyle(.segmented)
-        }
-    }
-
-    private var shutterCard: some View {
-        card(title: "Shutter target",
-             subtitle: "Clip holds the fastest shutter it can so the club stays sharp.") {
-            Text("1/\(Int((1.0 / store.settings.targetShutter).rounded())) s")
-                .font(.system(.title3, design: .monospaced, weight: .bold))
-                .foregroundStyle(Color.clipCoral)
         }
     }
 

@@ -7,20 +7,21 @@
 
 import SwiftUI
 
-/// Full-screen camera with exposure readouts and the controls for keeping swings
+/// Full-screen camera with the frame-rate and club menus and a stop button
+///
+/// Exposure is fully automatic and never shown. Swings save on their own.
 struct RecordView: View {
     let store: SessionStore
 
     @Environment(\.dismiss) private var dismiss
 
-    private var swingCount: Int {
-        return store.activeSession?.swings.count ?? 0
-    }
-
     private struct Const {
-        static let shutterSize: CGFloat = 78
+        static let stopSize: CGFloat = 78
+        static let ringWidth: CGFloat = 4
+        static let stopInset: CGFloat = 24
+        static let stopRadius: CGFloat = 8
         static let sideSize: CGFloat = 52
-        static let statusDotSize: CGFloat = 8
+        static let sideRadius: CGFloat = 18
     }
 
     var body: some View {
@@ -31,7 +32,6 @@ struct RecordView: View {
 
             VStack(spacing: 12) {
                 topBar
-                golferStatusChip
                 if store.capture.exposure.isLowLight {
                     lowLightWarning
                 }
@@ -41,7 +41,6 @@ struct RecordView: View {
             .padding()
         }
         .statusBarHidden()
-        .sensoryFeedback(.success, trigger: swingCount)
     }
 
     // MARK: - Top
@@ -49,8 +48,7 @@ struct RecordView: View {
     private var topBar: some View {
         HStack(spacing: 8) {
             frameRateMenu
-            chip("shutter \(store.capture.exposure.shutterLabel)")
-            chip("ISO \(Int(store.capture.exposure.iso))")
+            clubMenu
             Spacer()
         }
     }
@@ -71,45 +69,56 @@ struct RecordView: View {
                 }
             }
         } label: {
-            HStack(spacing: 4) {
-                Text(store.settings.frameRate.label)
-                Image(systemName: "chevron.down").font(.caption2)
+            menuLabel(store.settings.frameRate.label)
+        }
+    }
+
+    /// Picks the club the next swings are tagged with
+    private var clubMenu: some View {
+        let selected = store.preferences.club
+
+        return Menu {
+            Button {
+                store.selectClub(nil)
+            } label: {
+                if selected == nil {
+                    Label("No club", systemImage: "checkmark")
+                }
+
+                else {
+                    Text("No club")
+                }
             }
-            .font(.system(.footnote, design: .monospaced, weight: .bold))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(Color.clipCoral, in: Capsule())
+
+            ForEach(Club.allCases) { club in
+                Button {
+                    store.selectClub(club)
+                } label: {
+                    if club == selected {
+                        Label(club.name, systemImage: "checkmark")
+                    }
+
+                    else {
+                        Text(club.name)
+                    }
+                }
+            }
+        } label: {
+            menuLabel(selected?.shortLabel ?? "Club")
         }
     }
 
-    private func chip(_ text: String) -> some View {
-        Text(text)
-            .font(.system(.footnote, design: .monospaced, weight: .semibold))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(.black.opacity(0.5), in: Capsule())
-    }
-
-    /// Tells the golfer whether auto-detection can see them
-    private var golferStatusChip: some View {
-        let isTracking = store.capture.golferStatus == .found
-
-        return HStack(spacing: 8) {
-            Circle()
-                .fill(isTracking ? Color.clipCoral : Color.clipSubtle)
-                .frame(width: Const.statusDotSize, height: Const.statusDotSize)
-
-            Text(isTracking ? "Tracking · swings save automatically" : "Step into frame to start tracking")
-                .font(.system(.footnote, design: .rounded, weight: .semibold))
-                .foregroundStyle(.white)
+    /// Coral capsule with a chevron, shared by both top menus
+    private func menuLabel(_ text: String) -> some View {
+        HStack(spacing: 4) {
+            Text(text)
+            Image(systemName: "chevron.down").font(.caption2)
         }
+        .font(.system(.footnote, design: .monospaced, weight: .bold))
+        .foregroundStyle(.white)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(.black.opacity(0.5), in: Capsule())
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .animation(.easeInOut, value: isTracking)
+        .background(Color.clipCoral, in: Capsule())
     }
 
     private var lowLightWarning: some View {
@@ -124,62 +133,47 @@ struct RecordView: View {
     // MARK: - Bottom
 
     private var bottomBar: some View {
-        HStack {
-            sideButton(symbol: "chevron.down") { dismiss() }
+        ZStack {
+            stopButton
 
-            Spacer()
-
-            keepButton
-
-            Spacer()
-
-            sideButton(symbol: "stop.fill") {
-                Task {
-                    await store.endSession()
-                    dismiss()
-                }
+            HStack {
+                minimiseButton
+                Spacer()
             }
         }
     }
 
-    private var keepButton: some View {
-        VStack(spacing: 8) {
-            Button {
-                Task { await store.keepRecentSwing() }
-            } label: {
-                ZStack {
-                    Circle().stroke(.white, lineWidth: 4)
-                    Circle().fill(Color.clipCoral).padding(8)
-
-                    if store.isSavingClip {
-                        ProgressView().tint(.white)
-                    }
-                }
-                .frame(width: Const.shutterSize, height: Const.shutterSize)
+    /// Ends the session and returns to Home
+    private var stopButton: some View {
+        Button {
+            Task {
+                await store.endSession()
+                dismiss()
             }
-            .buttonStyle(PressScaleStyle())
-            .disabled(store.isSavingClip)
-            .accessibilityLabel("Keep swing")
-
-            Text("\(swingCount) \(swingCount == 1 ? "swing" : "swings")")
-                .font(.system(.caption, design: .monospaced, weight: .bold))
-                .foregroundStyle(.white)
-                .contentTransition(.numericText())
-                .scaleEffect(store.isSavingClip ? 1.2 : 1)
-                .animation(.spring(duration: 0.3), value: store.isSavingClip)
-                .animation(.default, value: swingCount)
+        } label: {
+            ZStack {
+                Circle().stroke(.white, lineWidth: Const.ringWidth)
+                RoundedRectangle(cornerRadius: Const.stopRadius, style: .continuous)
+                    .fill(Color.clipCoral)
+                    .padding(Const.stopInset)
+            }
+            .frame(width: Const.stopSize, height: Const.stopSize)
         }
+        .buttonStyle(PressScaleStyle())
+        .accessibilityLabel("Stop session")
     }
 
-    private func sideButton(symbol: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
+    /// Hides the camera but keeps the session recording
+    private var minimiseButton: some View {
+        Button { dismiss() } label: {
+            Image(systemName: "chevron.down")
                 .font(.system(size: 20, weight: .bold))
                 .foregroundStyle(Color.clipCoral)
                 .frame(width: Const.sideSize, height: Const.sideSize)
-                .background(Color.clipInk, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .background(Color.clipInk, in: RoundedRectangle(cornerRadius: Const.sideRadius, style: .continuous))
         }
         .buttonStyle(PressScaleStyle())
+        .accessibilityLabel("Minimise")
     }
 }
 

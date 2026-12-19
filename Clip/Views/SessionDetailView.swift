@@ -14,6 +14,9 @@ struct SessionDetailView: View {
     let store: SessionStore
     let sessionID: UUID
 
+    @State private var isRenaming = false
+    @State private var draftName = ""
+
     private struct Const {
         static let radius: CGFloat = 28
         static let spacing: CGFloat = 14
@@ -50,9 +53,24 @@ struct SessionDetailView: View {
             }
             .padding()
         }
-        .background(Color.clipMist)
-        .navigationTitle(session.startedAt.dottedLabel)
+        .background(Color.clipBackground)
+        .navigationTitle(session.name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    draftName = session.name
+                    isRenaming = true
+                } label: {
+                    Label("Rename", systemImage: "pencil")
+                }
+            }
+        }
+        .alert("Rename session", isPresented: $isRenaming) {
+            TextField("Name", text: $draftName)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") { store.renameSession(session.id, to: draftName) }
+        }
     }
 
     // MARK: - Subviews
@@ -66,7 +84,6 @@ struct SessionDetailView: View {
             HStack(spacing: 18) {
                 stat("calendar", session.startedAt.dottedLabel)
                 stat("clock", session.duration.clockLabel)
-                stat("speedometer", session.settings.frameRate.label)
             }
         }
         .padding(22)
