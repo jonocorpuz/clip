@@ -10,7 +10,7 @@ import Foundation
 /// A sharp transient in the microphone signal that might be a club striking a ball
 ///
 /// - Note: `time` is seconds on the capture clock
-nonisolated struct ImpactEvent: Hashable, Sendable {
+nonisolated struct ImpactEvent: Codable, Hashable, Sendable {
     let time: Double
 
     /// How far the transient rose above the background level, as a ratio
